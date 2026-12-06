@@ -11,6 +11,9 @@ import {
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
+// Keep student sign-ins isolated from the teacher dashboard, even across tabs.
+const studentApp = initializeApp(firebaseConfig,"msu-student-portal");
+const studentAuth = getAuth(studentApp);
 const store = getFirestore(app);
 const WEB_PUSH_VAPID_KEY = "BOy-Y6NFadp6hd1l3UqxN1l5E6_T2tYe67APQ6rNsZkGv1fwFoPM708QIRqoy15Alsv7mNz1-z1_ROx30URoJ6g";
 const empty = () => ({classes:[],students:[],sessions:[],attendance:{},leaveApplications:[],notifications:[]});
@@ -275,17 +278,17 @@ export async function createStudentAccount({className,roll,password,student,teac
 }
 export async function loginStudent(className,roll,password){
   const email=await studentAlias(className,roll);
-  const cred=await signInWithEmailAndPassword(auth,email,password);
+  const cred=await signInWithEmailAndPassword(studentAuth,email,password);
   const snap=await getDoc(doc(store,"studentAccounts",cred.user.uid));
-  if(!snap.exists()){await signOut(auth);throw new Error("Student account mapping was not found. Ask your teacher to check your registration.");}
+  if(!snap.exists()){await signOut(studentAuth);throw new Error("Student account mapping was not found. Ask your teacher to check your registration.");}
   const mapping=snap.data();
   if(norm(mapping.className)!==norm(className)||norm(mapping.roll)!==norm(roll)){
-    await signOut(auth);throw new Error("Class or roll number does not match this student account.");
+    await signOut(studentAuth);throw new Error("Class or roll number does not match this student account.");
   }
   return {user:cred.user,mapping};
 }
 export async function loadStudentData(mapping){
-  const user=auth.currentUser;
+  const user=studentAuth.currentUser;
   if(!user) throw new Error("Your student session has expired. Please log in again.");
   if(!mapping?.classId || mapping.roll==null) throw new Error("Student profile is incomplete. Ask your teacher to check your account.");
   if(mapping.studentUid && mapping.studentUid!==user.uid) throw new Error("This student profile does not belong to the signed-in account.");
@@ -314,19 +317,19 @@ export async function updateLeave(classId,leaveId,status){
   await updateDoc(doc(store,"publicClasses",String(classId),"leaveApplications",String(leaveId)),{status,reviewedAt:new Date().toISOString()});
 }
 export async function submitStudentLeave(mapping,leave){
-  if(!auth.currentUser) throw new Error("Your student session has expired. Please log in again.");
+  if(!studentAuth.currentUser) throw new Error("Your student session has expired. Please log in again.");
   if(!mapping?.classId || !mapping?.studentId) throw new Error("Student profile is incomplete. Please log in again.");
   if(!leave?.from || !leave?.to || leave.to<leave.from || !String(leave.reason||"").trim()) throw new Error("Enter valid leave dates and a reason.");
   const id=crypto.randomUUID();
   await setDoc(doc(store,"publicClasses",mapping.classId,"leaveApplications",id),{
-    ...plain(leave),studentUid:auth.currentUser.uid,studentId:mapping.studentId,
+    ...plain(leave),studentUid:studentAuth.currentUser.uid,studentId:mapping.studentId,
     classId:mapping.classId,status:"Pending",submittedAt:serverTimestamp()
   });
   return id;
 }
 
 export function onStudentAuthStateChanged(callback){
-  return onAuthStateChanged(auth,callback);
+  return onAuthStateChanged(studentAuth,callback);
 }
 export async function restoreStudentSession(user){
   if(!user) return null;
@@ -338,7 +341,7 @@ export async function restoreStudentSession(user){
   return {user,mapping};
 }
 export function watchStudentUpdates(mapping, callbacks={}){
-  const uid=auth.currentUser?.uid;
+  const uid=studentAuth.currentUser?.uid;
   if(!uid) throw new Error("Student session is not active.");
   const unsubs=[];
   const accountRef=doc(store,"studentAccounts",uid);
@@ -375,7 +378,7 @@ export function watchStudentUpdates(mapping, callbacks={}){
 }
 
 export async function enableStudentPush(){
-  if(!auth.currentUser) throw new Error("Sign in to your student account first.");
+  if(!studentAuth.currentUser) throw new Error("Sign in to your student account first.");
   if(!WEB_PUSH_VAPID_KEY || WEB_PUSH_VAPID_KEY.startsWith("PASTE_")) throw new Error("Firebase Web Push key has not been added yet. Generate a VAPID key in Firebase Console and add it to firebase-cloud.js.");
   if(!("serviceWorker" in navigator) || !("Notification" in window)) throw new Error("This browser does not support web push notifications.");
   // Load optional messaging only when a student explicitly enables notifications.
@@ -384,12 +387,13 @@ export async function enableStudentPush(){
   const permission=await Notification.requestPermission();
   if(permission!=="granted") throw new Error("Notification permission was not granted. Allow notifications for this site in Chrome settings.");
   const registration=await navigator.serviceWorker.register("./firebase-messaging-sw.js");
-  const messaging=getMessaging(app);
+  const messaging=getMessaging(studentApp);
   const token=await getToken(messaging,{vapidKey:WEB_PUSH_VAPID_KEY,serviceWorkerRegistration:registration});
   if(!token) throw new Error("Could not obtain a push token. Try again after allowing notifications.");
-  await setDoc(doc(store,"studentAccounts",auth.currentUser.uid,"pushTokens",token),{token,createdAt:serverTimestamp(),updatedAt:serverTimestamp()},{merge:true});
+  await setDoc(doc(store,"studentAccounts",studentAuth.currentUser.uid,"pushTokens",token),{token,createdAt:serverTimestamp(),updatedAt:serverTimestamp()},{merge:true});
   return true;
 }
+export async function logoutStudent(){await signOut(studentAuth);}
 export function currentUser(){return auth.currentUser;}
-window.msuFirebase={registerTeacher,loginTeacher,logout,loadTeacher,saveTeacher,createStudentAccount,loginStudent,loadStudentData,submitStudentLeave,updateLeave,loadTeacherLeaveApplications,watchTeacherLeaveApplications,currentUser};
+window.msuFirebase={registerTeacher,loginTeacher,logout,loadTeacher,saveTeacher,createStudentAccount,loginStudent,logoutStudent,loadStudentData,submitStudentLeave,updateLeave,loadTeacherLeaveApplications,watchTeacherLeaveApplications,currentUser};
 window.msuFirebaseReady=true;
