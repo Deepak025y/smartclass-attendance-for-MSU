@@ -361,10 +361,30 @@ function stop(saveAllowed){
 }
 async function scan(){
  if(!running||busy||!stream||$('video').readyState<2)return;busy=true;
+ const v=$('video'),c=$('overlay');
  try{
-  const v=$('video'),rs=await faceapi.detectAllFaces(v,DETECT_OPTS()).withFaceLandmarks(true).withFaceDescriptors(),c=$('overlay');
   if(c.width!==v.videoWidth||c.height!==v.videoHeight)fitOverlay();
   const ctx=c.getContext('2d');ctx.clearRect(0,0,c.width,c.height);
+  // Run the full recognition pipeline first. If descriptor extraction fails,
+  // fall back to detector-only boxes so faces are still visibly outlined.
+  let rs=[];
+  try{
+   rs=await faceapi.detectAllFaces(v,DETECT_OPTS()).withFaceLandmarks(true).withFaceDescriptors();
+  }catch(recognitionError){
+   console.warn('Face descriptor pipeline failed; trying detector-only overlay:',recognitionError);
+   const detections=await faceapi.detectAllFaces(v,DETECT_OPTS());
+   detections.forEach((r,i)=>{
+    const b=r.box;ctx.strokeStyle='#f0b429';ctx.lineWidth=4;ctx.strokeRect(b.x,b.y,b.width,b.height);
+    const label='Face detected';ctx.font='bold 16px system-ui';const w=ctx.measureText(label).width+14,y=Math.max(0,b.y-27);
+    ctx.fillStyle='#9a6500';ctx.fillRect(b.x,y,w,27);ctx.fillStyle='white';ctx.fillText(label,b.x+7,y+19);
+   });
+   unknownCount=detections.length;
+   $('camMsg').textContent=detections.length
+    ? detections.length+' face(s) detected, but recognition could not finish. Check the face models and reload.'
+    :'Camera is scanning, but no face is detected. Move closer, face the camera and improve lighting.';
+   showEvents();
+   return;
+  }
   let frameUnknown=0;
   for(const r of rs){
    const b=r.detection.box;
@@ -374,17 +394,21 @@ async function scan(){
    }).sort((a,b)=>a.d-b.d);
    const best=ranked[0],second=ranked[1],ok=!!best&&best.d<.48&&(!second||second.d-best.d>=.045);
    const st=ok?best.student:null,roll=st?String(st.roll):null,already=roll&&seen.has(roll);
-   ctx.strokeStyle=ok?'#18b765':'#9aa4b2';ctx.lineWidth=3;ctx.strokeRect(b.x,b.y,b.width,b.height);
-   const label=ok?`${st.name}${already?' · present':''}`:'Not enrolled';ctx.font='bold 16px system-ui';const w=ctx.measureText(label).width+14,y=Math.max(0,b.y-27);
+   ctx.strokeStyle=ok?'#18b765':'#9aa4b2';ctx.lineWidth=4;ctx.strokeRect(b.x,b.y,b.width,b.height);
+   const label=ok?`${st.name}${already?' · present':''}`:'Face detected · not matched';ctx.font='bold 16px system-ui';const w=ctx.measureText(label).width+14,y=Math.max(0,b.y-27);
    ctx.fillStyle=ok?'#16804a':'#566274';ctx.fillRect(b.x,y,w,27);ctx.fillStyle='white';ctx.fillText(label,b.x+7,y+19);
    if(ok&&!already){seen.add(roll);events.push({id:uid(),studentId:st.id,name:st.name,roll,distance:+best.d.toFixed(3),time:new Date().toISOString(),status:'Present',classId:activeClassId||$('takeClass').value})}
    if(!ok)frameUnknown++;
   }
   unknownCount=frameUnknown;
-  $('camMsg').textContent='Attendance scanning is active.';
+  $('camMsg').textContent=rs.length
+   ?'Attendance scanning is active · '+rs.length+' face(s) detected.'
+   :'Camera is scanning, but no face is detected. Move closer, face the camera and improve lighting.';
   showEvents();
- }catch(e){$('camMsg').textContent='Temporary recognition issue. Scanning will retry automatically on the next frame.';console.warn('Face scan failed:',e)}
- finally{busy=false}
+ }catch(e){
+  console.warn('Face scan failed:',e);
+  $('camMsg').textContent='Face scan error: '+(e?.message||'unknown error')+'. Check internet/model loading and reload.';
+ }finally{busy=false}
 }
 function showEvents(){
  $('presentCount').textContent=seen.size;$('reviewCount').textContent=unknownCount;
