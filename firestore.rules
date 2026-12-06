@@ -30,6 +30,13 @@ service cloud.firestore {
         && request.resource.data.studentUid == uid;
       allow update, delete: if signedIn() && isTeacher(request.auth.uid)
         && resource.data.teacherUid == request.auth.uid;
+      match /notifications/{notificationId} {
+        allow read: if signedIn() && request.auth.uid == uid;
+        allow create, update, delete: if signedIn()
+          && exists(/databases/$(database)/documents/studentAccounts/$(uid))
+          && get(/databases/$(database)/documents/studentAccounts/$(uid)).data.teacherUid == request.auth.uid
+          && isTeacher(request.auth.uid);
+      }
     }
     match /publicClasses/{classId} {
       allow read: if signedIn();
