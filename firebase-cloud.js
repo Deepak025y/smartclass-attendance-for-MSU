@@ -53,6 +53,20 @@ async function syncStudentNotifications(uid,data){
     if(count) await batch.commit();
   }
 }
+async function syncStudentAttendance(student,data){
+  if(!student.authUid) return;
+  const col=collection(store,"studentAccounts",String(student.authUid),"attendance");
+  const days=data.attendance?.[student.classId]||{};
+  const items=Object.entries(days).map(([date,records])=>({
+    id:String(date),date:String(date),classId:String(student.classId),
+    status:records?.[String(student.roll)]||"A"
+  }));
+  const old=await getDocs(col),keep=new Set(items.map(x=>x.id));
+  let batch=writeBatch(store),count=0;
+  for(const d of old.docs) if(!keep.has(d.id)){batch.delete(d.ref);count++;}
+  for(const item of items){batch.set(doc(col,item.id),{date:item.date,classId:item.classId,status:item.status});count++;}
+  if(count) await batch.commit();
+}
 async function syncPublic(uid, data) {
   const current = await getDocs(collection(store,"publicClasses"));
   const active = new Set(data.classes.map(c=>String(c.id)));
@@ -61,25 +75,26 @@ async function syncPublic(uid, data) {
     batch.set(d.ref,{active:false,teacherUid:uid,updatedAt:serverTimestamp()},{merge:true}); n++;
   }
   for(const c of data.classes){
-    batch.set(doc(store,"publicClasses",String(c.id)),{
-      classId:String(c.id),name:c.name,teacherUid:uid,active:true,updatedAt:serverTimestamp()
-    },{merge:true}); n++;
     const roster=data.students.filter(s=>s.classId===c.id);
-    const oldStudents=await getDocs(collection(store,"publicClasses",String(c.id),"students"));
-    const keep=new Set(roster.map(s=>String(s.id)));
-    for(const d of oldStudents.docs) if(!keep.has(d.id)){batch.delete(d.ref);n++;}
-    for(const s of roster){
-      batch.set(doc(store,"publicClasses",String(c.id),"students",String(s.id)),{
-        studentId:String(s.id),name:s.name,roll:String(s.roll),classId:String(c.id)
-      }); n++;
-    }
     const sessions=Object.entries(data.attendance?.[c.id]||{});
+    batch.set(doc(store,"publicClasses",String(c.id)),{
+      classId:String(c.id),name:c.name,teacherUid:uid,active:true,
+      studentCount:roster.length,sessionCount:sessions.length,updatedAt:serverTimestamp()
+    },{merge:true}); n++;
+    const oldStudents=await getDocs(collection(store,"publicClasses",String(c.id),"students"));
+    for(const d of oldStudents.docs){batch.delete(d.ref);n++;}
     const oldAttendance=await getDocs(collection(store,"publicClasses",String(c.id),"attendance"));
     const keepDates=new Set(sessions.map(([date])=>String(date)));
     for(const d of oldAttendance.docs) if(!keepDates.has(d.id)){batch.delete(d.ref);n++;}
     for(const [date,records] of sessions){
+      const vals=Object.values(records||{});
+      const presentCount=vals.filter(v=>v==="P").length;
+      const absentCount=vals.filter(v=>v==="A").length;
+      const totalCount=presentCount+absentCount;
       batch.set(doc(store,"publicClasses",String(c.id),"attendance",String(date)),{
-        date:String(date),records:plain(records),updatedAt:serverTimestamp()
+        date:String(date),presentCount,absentCount,totalCount,
+        attendanceRate:totalCount?100*presentCount/totalCount:0,
+        updatedAt:serverTimestamp()
       }); n++;
     }
     if(n>=400){await batch.commit();batch=writeBatch(store);n=0;}
@@ -131,6 +146,7 @@ export async function saveTeacher(uid,data){
       attendance.push({id:String(classId)+"__"+String(date),classId,date,records:plain(records)});
   await syncGroup(uid,"attendance",attendance);
   await syncPublic(uid,data);
+  await Promise.all((data.students||[]).map(student=>syncStudentAttendance(student,data)));
   await syncStudentNotifications(uid,data);
   });
   return saveQueue;
@@ -171,22 +187,20 @@ export async function loginStudent(className,roll,password){
 export async function loadStudentData(mapping){
   const classesSnap=await getDocs(query(collection(store,"publicClasses"),where("active","==",true)));
   const classes=classesSnap.docs.map(d=>({id:d.id,...d.data()}));
-  const attendance={}; const classDetails=[];
+  const classDetails=[];
   for(const cls of classes){
-    const [attendanceSnap,rosterSnap]=await Promise.all([
-      getDocs(collection(store,"publicClasses",cls.id,"attendance")),
-      getDocs(collection(store,"publicClasses",cls.id,"students"))
-    ]);
-    attendance[cls.id]={};
-    attendanceSnap.forEach(d=>attendance[cls.id][d.id]=d.data().records||{});
-    classDetails.push({...cls,students:rosterSnap.docs.map(d=>({id:d.id,...d.data()})),sessions:attendanceSnap.docs.length});
+    const attendanceSnap=await getDocs(collection(store,"publicClasses",cls.id,"attendance"));
+    const days=attendanceSnap.docs.map(d=>d.data()).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+    classDetails.push({...cls,studentCount:cls.studentCount||0,sessions:days.length,days});
   }
+  const ownSnap=await getDocs(collection(store,"studentAccounts",auth.currentUser.uid,"attendance"));
+  const attendance={}; attendance[mapping.classId]={};
+  ownSnap.forEach(d=>{const v=d.data();attendance[mapping.classId][v.date]={[String(mapping.roll)]:v.status};});
   const notificationSnap=await getDocs(collection(store,"studentAccounts",auth.currentUser.uid,"notifications"));
   const notifications=notificationSnap.docs.map(d=>({id:d.id,...d.data()}));
   const leaveSnap=await getDocs(query(collection(store,"publicClasses",mapping.classId,"leaveApplications"),where("studentUid","==",auth.currentUser.uid)));
-  const leaveApplications=leaveSnap.docs.filter(d=>d.data().studentUid===auth.currentUser.uid).map(d=>({id:d.id,...d.data()}));
-  const students=classDetails.find(c=>c.id===mapping.classId)?.students||[];
-  return {classes,students,attendance,classDetails,leaveApplications,notifications};
+  const leaveApplications=leaveSnap.docs.map(d=>({id:d.id,...d.data()}));
+  return {classes,students:[],attendance,classDetails,leaveApplications,notifications};
 }
 export async function updateLeave(classId,leaveId,status){
   const {updateDoc}=await import("https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js");
