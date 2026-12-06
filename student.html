@@ -25,7 +25,7 @@ function render(){
  $("classDirectory").innerHTML=db.classDetails.map(c=>`<div class="item row"><div style="flex:1"><b>${esc(c.name)}</b><br><small class="muted">${c.students.length} students · ${c.sessions} sessions</small></div><button type="button" data-open-class="${esc(c.id)}">Open class</button></div>`).join("")||"<p class='muted'>No classes are published yet.</p>";
  $("classDirectory").onclick=e=>{const b=e.target.closest("[data-open-class]");if(b){activeClassId=b.dataset.openClass;renderClassDetail(activeClassId)}};
  renderClassDetail(student.classId);
- $("notifications").innerHTML="<p class='muted'>No notifications yet.</p>";
+ $("notifications").innerHTML=(db.notifications||[]).slice().sort((a,b)=>String(b.time||"").localeCompare(String(a.time||""))).map(n=>`<div class="item"><b>${esc(n.message)}</b><br><small>${esc(displayDateDMY(n.date))} · ${n.time?new Date(n.time).toLocaleString():""}</small></div>`).join("")||"<p class='muted'>No notifications yet.</p>";
  $("leaves").innerHTML=(db.leaveApplications||[]).slice().sort((a,b)=>String(b.submittedAt||"").localeCompare(String(a.submittedAt||""))).map(x=>`<div class="item">${esc(displayDateDMY(x.from))} to ${esc(displayDateDMY(x.to))}<br>${esc(x.reason)}<br><span class="pill">${esc(x.status||"Pending")}</span></div>`).join("")||"<p class='muted'>No applications submitted.</p>";
 }
 $("loginBtn").onclick=async()=>{
