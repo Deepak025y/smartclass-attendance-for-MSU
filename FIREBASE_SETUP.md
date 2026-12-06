@@ -18,7 +18,7 @@ The application code is committed to GitHub, but your Firestore database still b
 
 1. Open [Firestore Rules](https://console.firebase.google.com/project/maharaja-sayajirao-university/firestore/rules).
 2. Open the repository file [firestore.rules](https://github.com/Deepak025y/smartclass-attendance-for-MSU/blob/main/firestore.rules), copy its complete contents, paste them into the Rules editor, and click **Publish**.
-3. Open [Authentication → Users](https://console.firebase.google.com/project/maharaja-sayajirao-university/authentication/users).
+3. Open [Authentication settings](https://console.firebase.google.com/project/maharaja-sayajirao-university/authentication/settings). Under **Authorized domains**, add `deepak025y.github.io` if it is not already listed. Then open [Authentication → Users](https://console.firebase.google.com/project/maharaja-sayajirao-university/authentication/users).
 4. Open the teacher portal and choose **Create teacher account**. Use the teacher's university email and a strong password. The portal displays the new Firebase Auth UID.
 5. In Firestore **Data**, create collection `teacherProfiles`. Create a document whose document ID is exactly that UID. Add these fields:
    - `role` — string — `teacher`
