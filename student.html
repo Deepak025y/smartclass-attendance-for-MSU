@@ -32,12 +32,11 @@ $("loginBtn").onclick=async()=>{
  $("error").textContent="Connecting securely…";
  try{
   const result=await loginStudent($("className").value.trim(),$("roll").value.trim(),$("password").value);
-  mapping=result.mapping;student={id:mapping.studentId,name:mapping.name,roll:mapping.roll,classId:mapping.classId,uid:result.user.uid};
-  db=await loadStudentData(mapping);
-  $("login").classList.add("hidden");$("home").classList.remove("hidden");render();$("error").textContent="";
+  await showStudentPortal(result.user,result.mapping);$("error").textContent="";
  }catch(err){$("error").textContent=err.message||"Login failed."}
 };
-$("enablePush").onclick=async()=>{try{await enableStudentPush();alert("Phone notifications enabled on this device.");}catch(err){alert(err.message||"Could not enable notifications.");}};\n$("logout").onclick=async()=>{if(stopLiveUpdates){stopLiveUpdates();stopLiveUpdates=null}await logout().catch(()=>{});db=null;student=null;mapping=null;$("home").classList.add("hidden");$("login").classList.remove("hidden")};
+$("enablePush").onclick=async()=>{try{await enableStudentPush();alert("Phone notifications enabled on this device.");}catch(err){alert(err.message||"Could not enable notifications.");}};
+$("logout").onclick=async()=>{if(stopLiveUpdates){stopLiveUpdates();stopLiveUpdates=null}await logout().catch(()=>{});db=null;student=null;mapping=null;$("home").classList.add("hidden");$("login").classList.remove("hidden")};
 
 async function showStudentPortal(user,studentMapping){
  if(restoring)return;restoring=true;
@@ -61,7 +60,8 @@ onStudentAuthStateChanged(async user=>{
  try{const restored=await restoreStudentSession(user);if(restored)await showStudentPortal(user,restored.mapping)}
  catch(err){$("error").textContent=err.message||"Could not restore your session."}
 });
-\n$("leaveForm").onsubmit=async e=>{
+
+$("leaveForm").onsubmit=async e=>{
  e.preventDefault();if(!$("to").value||$("to").value<$("from").value){alert("End date must be on or after the start date.");return}
  try{
   await submitStudentLeave({classId:student.classId,studentId:student.id},{studentName:student.name,roll:student.roll,from:$("from").value,to:$("to").value,reason:$("reason").value.trim()});
