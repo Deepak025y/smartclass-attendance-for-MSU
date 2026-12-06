@@ -150,12 +150,20 @@ export async function loginStudent(className,roll,password){
 export async function loadStudentData(mapping){
   const classesSnap=await getDocs(query(collection(store,"publicClasses"),where("active","==",true)));
   const classes=classesSnap.docs.map(d=>({id:d.id,...d.data()}));
-  const attendanceSnap=await getDocs(collection(store,"publicClasses",mapping.classId,"attendance"));
-  const attendance={}; attendance[mapping.classId]={};
-  attendanceSnap.forEach(d=>attendance[mapping.classId][d.id]=d.data().records||{});
-  const rosterSnap=await getDocs(collection(store,"publicClasses",mapping.classId,"students"));
-  const students=rosterSnap.docs.map(d=>({id:d.id,...d.data()}));
-  return {classes,students,attendance};
+  const attendance={}; const classDetails=[];
+  for(const cls of classes){
+    const [attendanceSnap,rosterSnap]=await Promise.all([
+      getDocs(collection(store,"publicClasses",cls.id,"attendance")),
+      getDocs(collection(store,"publicClasses",cls.id,"students"))
+    ]);
+    attendance[cls.id]={};
+    attendanceSnap.forEach(d=>attendance[cls.id][d.id]=d.data().records||{});
+    classDetails.push({...cls,students:rosterSnap.docs.map(d=>({id:d.id,...d.data()})),sessions:attendanceSnap.docs.length});
+  }
+  const leaveSnap=await getDocs(collection(store,"publicClasses",mapping.classId,"leaveApplications"));
+  const leaveApplications=leaveSnap.docs.filter(d=>d.data().studentUid===auth.currentUser.uid).map(d=>({id:d.id,...d.data()}));
+  const students=classDetails.find(c=>c.id===mapping.classId)?.students||[];
+  return {classes,students,attendance,classDetails,leaveApplications};
 }
 export async function updateLeave(classId,leaveId,status){
   const {updateDoc}=await import("https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js");
