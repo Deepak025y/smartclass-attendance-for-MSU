@@ -1,6 +1,6 @@
 <!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Maharaja Sayajirao University — Student Portal</title><style>
-:root{--bg:#f5f7fb;--ink:#17243b;--muted:#68758a;--line:#e5eaf2;--blue:#315fe8}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,Arial,sans-serif}header{background:white;border-bottom:1px solid var(--line);padding:18px 5%;font-weight:800;font-size:20px}main{max-width:900px;margin:25px auto;padding:0 16px}.card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:20px;margin-bottom:16px;box-shadow:0 8px 24px #1a2b4b0b}h2,h3{margin-top:0}label{display:block;margin:12px 0 5px;font-weight:650}input,textarea{width:100%;padding:12px;border:1px solid #d8deea;border-radius:10px;font:inherit}button{background:var(--blue);color:white;border:0;border-radius:10px;padding:12px 18px;font:inherit;font-weight:700;cursor:pointer;margin-top:12px}.muted{color:var(--muted)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}.metric{background:#f7f9ff;border:1px solid var(--line);border-radius:14px;padding:14px}.metric strong{display:block;font-size:26px;color:var(--blue)}.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.hidden{display:none!important}.pill{display:inline-block;background:#edf2ff;color:#315fe8;border-radius:99px;padding:3px 9px;font-size:12px;font-weight:700}.item{border:1px solid var(--line);border-radius:12px;padding:12px;margin:8px 0}.attendance-danger{margin:12px 0 18px;padding:14px 16px;border:1px solid #fecaca;border-left:5px solid #dc2626;border-radius:12px;background:#fef2f2;color:#991b1b;line-height:1.55}.attendance-danger strong{color:#b91c1c}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px;border-bottom:1px solid var(--line)}@media(max-width:550px){main{margin:14px auto}.card{padding:15px}}
-</style></head><body><header>Maharaja Sayajirao University — Student Portal</header><main><section id="login" class="card"><h2>Student login</h2><p class="muted">Sign in with the class name, roll number and password set by your teacher.</p><label>Class name</label><input id="className" autocomplete="organization" required><label>Roll number</label><input id="roll" autocomplete="username" required><label>Password</label><input id="password" type="password" autocomplete="current-password" required><button id="loginBtn" type="button">Log in</button><p id="error" class="muted" role="alert" aria-live="polite"></p></section><section id="home" class="hidden"><div class="card"><div class="row"><div style="flex:1"><h2 id="welcome">Welcome</h2><p class="muted">Your attendance overview</p></div><button id="logout">Log out</button></div><div id="summary" class="grid"></div><h3>My attendance history</h3><div id="history"></div></div><div class="card"><h3>All classes</h3><p class="muted">Open any class to view its attendance overview and session statistics.</p><div id="classDirectory"></div><div id="classDetail"></div></div><div class="card"><div class="row"><h3 style="flex:1">Notifications</h3><button type="button" id="enablePush">Enable phone notifications</button></div><p class="muted">Allow notifications to receive attendance updates even when this portal is not open.</p><div id="notifications"></div></div><div class="card"><h3>Apply for leave</h3><form id="leaveForm"><label>From</label><input id="from" type="date" required><label>To</label><input id="to" type="date" required><label>Reason</label><textarea id="reason" rows="3" required></textarea><button>Submit application</button></form></div><div class="card"><h3>My leave applications</h3><div id="leaves"></div></div></section></main><script type="module">
+:root{--bg:#f5f7fb;--ink:#17243b;--muted:#68758a;--line:#e5eaf2;--blue:#315fe8}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,Arial,sans-serif}header{background:white;border-bottom:1px solid var(--line);padding:18px 5%;font-weight:800;font-size:20px}main{max-width:900px;margin:25px auto;padding:0 16px}.card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:20px;margin-bottom:16px;box-shadow:0 8px 24px #1a2b4b0b}h2,h3{margin-top:0}label{display:block;margin:12px 0 5px;font-weight:650}input,textarea{width:100%;padding:12px;border:1px solid #d8deea;border-radius:10px;font:inherit}button{background:var(--blue);color:white;border:0;border-radius:10px;padding:12px 18px;font:inherit;font-weight:700;cursor:pointer;margin-top:12px}.muted{color:var(--muted)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}.metric{background:#f7f9ff;border:1px solid var(--line);border-radius:14px;padding:14px}.metric strong{display:block;font-size:26px;color:var(--blue)}.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.hidden{display:none!important}.pill{display:inline-block;background:#edf2ff;color:#315fe8;border-radius:99px;padding:3px 9px;font-size:12px;font-weight:700}.item{border:1px solid var(--line);border-radius:12px;padding:12px;margin:8px 0}.attendance-danger{margin:12px 0 18px;padding:14px 16px;border:1px solid #fecaca;border-left:5px solid #dc2626;border-radius:12px;background:#fef2f2;color:#991b1b;line-height:1.55}.attendance-danger strong{color:#b91c1c}.student-notice{padding:14px 16px;border:1px solid #b9e6c8;border-left:5px solid #168653;border-radius:12px;background:#eaf8ef;color:#176b3a;margin-bottom:16px;font-weight:650}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px;border-bottom:1px solid var(--line)}@media(max-width:550px){main{margin:14px auto}.card{padding:15px}}
+</style></head><body><header>Maharaja Sayajirao University — Student Portal</header><main><section id="login" class="card"><h2>Student login</h2><p class="muted">Sign in with the class name, roll number and password set by your teacher.</p><label>Class name</label><input id="className" autocomplete="organization" required><label>Roll number</label><input id="roll" autocomplete="username" required><label>Password</label><input id="password" type="password" autocomplete="current-password" required><button id="loginBtn" type="button">Log in</button><p id="error" class="muted" role="alert" aria-live="polite"></p></section><section id="home" class="hidden"><div id="liveNotice" class="student-notice hidden" role="status" aria-live="polite"></div><div class="card"><div class="row"><div style="flex:1"><h2 id="welcome">Welcome</h2><p class="muted">Your attendance overview</p></div><button id="logout">Log out</button></div><div id="summary" class="grid"></div><h3>My attendance history</h3><div id="history"></div></div><div class="card"><h3>All classes</h3><p class="muted">Open any class to view its attendance overview and session statistics.</p><div id="classDirectory"></div><div id="classDetail"></div></div><div class="card"><div class="row"><h3 style="flex:1">Notifications</h3><button type="button" id="enablePush">Enable phone notifications</button></div><p class="muted">Allow notifications to receive attendance updates even when this portal is not open.</p><div id="notifications"></div></div><div class="card"><h3>Apply for leave</h3><form id="leaveForm"><label>From</label><input id="from" type="date" required><label>To</label><input id="to" type="date" required><label>Reason</label><textarea id="reason" rows="3" required></textarea><button>Submit application</button></form></div><div class="card"><h3>My leave applications</h3><div id="leaves"></div></div></section></main><script type="module">
 // Dynamic import keeps the login UI responsive even if Firebase's module fails to load.
 let cloudApi;
 async function getCloud(){if(!cloudApi)cloudApi=await import("./firebase-cloud.js");return cloudApi;}
@@ -15,6 +15,23 @@ function renderClassDetail(classId){
  days.forEach(day=>{present+=Number(day.presentCount||0);absent+=Number(day.absentCount||0)});
  const pct=present+absent?100*present/(present+absent):0;
  $("classDetail").innerHTML=`<div class="item"><h3>${esc(cls.name)}</h3><div class="grid"><div class="metric"><strong>${cls.studentCount||0}</strong><span>Students</span></div><div class="metric"><strong>${days.length}</strong><span>Sessions</span></div><div class="metric"><strong>${present}</strong><span>Present marks</span></div><div class="metric"><strong>${pct.toFixed(1)}%</strong><span>Class attendance rate</span></div></div><h3>Session analytics</h3>${days.length?`<table><tr><th>Date</th><th>Present</th><th>Absent</th></tr>${days.map(day=>`<tr><td>${esc(displayDateDMY(day.date))}</td><td>${Number(day.presentCount||0)}</td><td>${Number(day.absentCount||0)}</td></tr>`).join("")}</table>`:"<p class='muted'>No attendance sessions have been published for this class yet.</p>"}</div>`;
+}
+function announcePresent(message){
+ const el=$("liveNotice");
+ el.textContent=message;
+ el.classList.remove("hidden");
+ clearTimeout(el._hideTimer);
+ el._hideTimer=setTimeout(()=>el.classList.add("hidden"),9000);
+ if("Notification" in window && Notification.permission==="granted"){
+  if(navigator.serviceWorker?.getRegistration){
+   navigator.serviceWorker.getRegistration().then(reg=>{
+    if(reg)reg.showNotification("MSU SmartClass Attendance",{body:message,tag:"attendance-"+Date.now()});
+    else new Notification("MSU SmartClass Attendance",{body:message});
+   }).catch(()=>{});
+  }else{
+   try{new Notification("MSU SmartClass Attendance",{body:message})}catch{}
+  }
+ }
 }
 function render(){
  const own=db.attendance[student.classId]||{};
@@ -48,8 +65,22 @@ async function showStudentPortal(user,studentMapping){
   $("login").classList.add("hidden");$("home").classList.remove("hidden");render();
   if(stopLiveUpdates)stopLiveUpdates();
   stopLiveUpdates=api.watchStudentUpdates(mapping,{
+   onProfile:value=>{
+    mapping={...mapping,...value};
+    student={...student,name:value.name||student.name,roll:value.roll||student.roll,classId:value.classId||student.classId};
+    render();
+   },
+   onClasses:value=>{db.classes=value.classes||[];db.classDetails=value.classDetails||[];render()},
    onAttendance:value=>{db.attendance=value;render()},
-   onNotifications:value=>{db.notifications=value;render()},
+   onNotifications:value=>{
+    const known=new Set((db.notifications||[]).map(n=>String(n.id)));
+    const fresh=(value||[]).filter(n=>!known.has(String(n.id)));
+    db.notifications=value||[];
+    render();
+    fresh.filter(n=>/marked present/i.test(String(n.message||""))).forEach(n=>{
+     announcePresent(n.message||"Your attendance is marked Present.");
+    });
+   },
    onLeaveApplications:value=>{db.leaveApplications=value;render()},
    onError:error=>console.warn("Live student update:",error)
   });

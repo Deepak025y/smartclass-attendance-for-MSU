@@ -38,6 +38,16 @@ Roll numbers can repeat in different classes. Use distinct class names for disti
 - Existing localStorage accounts and attendance are not automatically imported into Firebase. Keep the old browser data until a separate migration has been planned and verified.
 - Student face descriptors remain in the teacher-only Firestore workspace. Only name, roll number, class information and attendance records are published to signed-in student views.
 - The student portal can show active classes and class-level attendance analytics. Student notifications are private to the matching student account.
-- Background push notifications are not configured; notifications currently appear in the signed-in student portal after data is synchronized.
+- In-app Present notifications update live while the student portal is open. Background phone push notifications require the Firebase Cloud Function to be deployed and the student to enable notifications on that device.
 - Do not change the security rules to broad authenticated-user read/write access. Do not put passwords, face descriptors, or private leave reasons in public class documents.
 - The Firebase web config in `firebase-config.js` is public client configuration. Never put a service-account private key in this repository.
+
+## Publish the student sync and push-notification fixes
+
+The repository now includes the Firestore rules path in `firebase.json`. After pulling the latest `main` branch, deploy the updated rules and notification functions from the repository root:
+
+```bash
+firebase deploy --only firestore:rules,functions --project maharaja-sayajirao-university
+```
+
+Cloud Functions deployment may require the Firebase project to use the Blaze billing plan. Students must sign in to the student portal, select **Enable phone notifications**, and allow browser notifications on each device. In-app notifications and live attendance updates work while the student portal is open once the new Firestore rules are published.
