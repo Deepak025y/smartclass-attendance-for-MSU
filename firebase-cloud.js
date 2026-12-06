@@ -17,6 +17,24 @@ const empty = () => ({classes:[],students:[],sessions:[],attendance:{},leaveAppl
 const ref = (uid, group) => collection(store, "teacherData", uid, group);
 const plain = x => JSON.parse(JSON.stringify(x));
 const norm = x => String(x ?? "").normalize("NFKC").trim().toLowerCase().replace(/\s+/g," ");
+
+// Firebase Auth may still be restoring its persisted session when the
+// dashboard starts. Wait for the first resolved auth state before checking it.
+function requireTeacherSession(uid){
+  return new Promise((resolve,reject)=>{
+    let settled=false,unsubscribe=()=>{};
+    const finish=(error,user)=>{
+      if(settled)return;settled=true;clearTimeout(timer);unsubscribe();
+      if(error)reject(error);else resolve(user);
+    };
+    const timer=setTimeout(()=>finish(new Error("Firebase sign-in is still loading. Please refresh and sign in again.")),10000);
+    unsubscribe=onAuthStateChanged(auth,user=>{
+      if(user?.uid===uid)finish(null,user);
+      else if(user)finish(new Error("The signed-in account does not match this teacher account. Please sign out and sign in again."));
+      else finish(new Error("Teacher session is not active. Please sign out, sign in again, and retry."));
+    },error=>finish(error));
+  });
+}
 async function digest(s) {
   const bytes = new TextEncoder().encode(norm(s));
   const hash = await crypto.subtle.digest("SHA-256", bytes);
