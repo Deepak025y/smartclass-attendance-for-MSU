@@ -38,7 +38,7 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/studentAccounts/$(uid)).data.teacherUid == request.auth.uid
           && isTeacher(request.auth.uid);
       }
-      match /notifications/{notificationId} {
+      match /pushTokens/{tokenId} {\n        allow read, create, update, delete: if signedIn() && request.auth.uid == uid;\n      }\n      match /notifications/{notificationId} {
         allow read: if signedIn() && request.auth.uid == uid;
         allow create, update, delete: if signedIn()
           && exists(/databases/$(database)/documents/studentAccounts/$(uid))
