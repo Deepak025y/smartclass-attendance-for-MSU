@@ -1,4 +1,5 @@
 import { firebaseConfig } from "./firebase-config.js";
+import { getMessaging, getToken, isSupported } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging.js";
 import { initializeApp, deleteApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {
   getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword,
@@ -12,6 +13,7 @@ import {
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const store = getFirestore(app);
+const WEB_PUSH_VAPID_KEY = "PASTE_FIREBASE_WEB_PUSH_CERTIFICATE_KEY_HERE";
 const empty = () => ({classes:[],students:[],sessions:[],attendance:{},leaveApplications:[],notifications:[]});
 const ref = (uid, group) => collection(store, "teacherData", uid, group);
 const plain = x => JSON.parse(JSON.stringify(x));
@@ -257,6 +259,21 @@ export function watchStudentUpdates(mapping, callbacks={}){
     callbacks.onLeaveApplications?.(snap.docs.map(d=>({id:d.id,...d.data()})));
   },err=>callbacks.onError?.(err)));
   return ()=>unsubs.forEach(unsub=>unsub());
+}
+
+export async function enableStudentPush(){
+  if(!auth.currentUser) throw new Error("Sign in to your student account first.");
+  if(!WEB_PUSH_VAPID_KEY || WEB_PUSH_VAPID_KEY.startsWith("PASTE_")) throw new Error("Firebase Web Push key has not been added yet. Generate a VAPID key in Firebase Console and add it to firebase-cloud.js.");
+  if(!("serviceWorker" in navigator) || !("Notification" in window)) throw new Error("This browser does not support web push notifications.");
+  if(!(await isSupported())) throw new Error("Firebase messaging is not supported in this browser.");
+  const permission=await Notification.requestPermission();
+  if(permission!=="granted") throw new Error("Notification permission was not granted. Allow notifications for this site in Chrome settings.");
+  const registration=await navigator.serviceWorker.register("./firebase-messaging-sw.js");
+  const messaging=getMessaging(app);
+  const token=await getToken(messaging,{vapidKey:WEB_PUSH_VAPID_KEY,serviceWorkerRegistration:registration});
+  if(!token) throw new Error("Could not obtain a push token. Try again after allowing notifications.");
+  await setDoc(doc(store,"studentAccounts",auth.currentUser.uid,"pushTokens",token),{token,createdAt:serverTimestamp(),updatedAt:serverTimestamp()},{merge:true});
+  return true;
 }
 export function currentUser(){return auth.currentUser;}
 window.msuFirebase={registerTeacher,loginTeacher,logout,loadTeacher,saveTeacher,createStudentAccount,loginStudent,loadStudentData,submitStudentLeave,updateLeave,currentUser};
