@@ -95,6 +95,11 @@ export async function loadTeacher(uid){
   const vals=await Promise.all(groups.map(g=>getDocs(ref(uid,g))));
   const out=empty();
   groups.forEach((g,i)=>out[g]=vals[i].docs.map(d=>({id:d.id,...d.data()})));
+  const owned=await getDocs(query(collection(store,"publicClasses"),where("teacherUid","==",uid)));
+  for(const cls of owned.docs){
+    const leaves=await getDocs(collection(store,"publicClasses",cls.id,"leaveApplications"));
+    out.leaveApplications.push(...leaves.docs.map(d=>({id:d.id,...d.data()})));
+  }
   const att=await getDocs(ref(uid,"attendance"));
   for(const d of att.docs){const v=d.data();out.attendance[v.classId] ||= {};out.attendance[v.classId][v.date]=v.records||{};}
   return out;
@@ -152,6 +157,10 @@ export async function loadStudentData(mapping){
   const students=rosterSnap.docs.map(d=>({id:d.id,...d.data()}));
   return {classes,students,attendance};
 }
+export async function updateLeave(classId,leaveId,status){
+  const {updateDoc}=await import("https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js");
+  await updateDoc(doc(store,"publicClasses",String(classId),"leaveApplications",String(leaveId)),{status,reviewedAt:new Date().toISOString()});
+}
 export async function submitStudentLeave(mapping,leave){
   const id=crypto.randomUUID();
   await setDoc(doc(store,"publicClasses",mapping.classId,"leaveApplications",id),{
@@ -161,5 +170,5 @@ export async function submitStudentLeave(mapping,leave){
   return id;
 }
 export function currentUser(){return auth.currentUser;}
-window.msuFirebase={registerTeacher,loginTeacher,logout,loadTeacher,saveTeacher,createStudentAccount,loginStudent,loadStudentData,submitStudentLeave,currentUser};
+window.msuFirebase={registerTeacher,loginTeacher,logout,loadTeacher,saveTeacher,createStudentAccount,loginStudent,loadStudentData,submitStudentLeave,updateLeave,currentUser};
 window.msuFirebaseReady=true;
