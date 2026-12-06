@@ -371,5 +371,5 @@ export async function enableStudentPush(){
   return true;
 }
 export function currentUser(){return auth.currentUser;}
-window.msuFirebase={registerTeacher,loginTeacher,logout,loadTeacher,saveTeacher,createStudentAccount,loginStudent,loadStudentData,submitStudentLeave,updateLeave,currentUser};
+window.msuFirebase={registerTeacher,loginTeacher,logout,loadTeacher,saveTeacher,createStudentAccount,loginStudent,loadStudentData,submitStudentLeave,updateLeave,loadTeacherLeaveApplications,watchTeacherLeaveApplications,currentUser};
 window.msuFirebaseReady=true;
