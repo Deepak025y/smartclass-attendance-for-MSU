@@ -179,7 +179,7 @@ export async function loadStudentData(mapping){
   }
   const notificationSnap=await getDocs(collection(store,"studentAccounts",auth.currentUser.uid,"notifications"));
   const notifications=notificationSnap.docs.map(d=>({id:d.id,...d.data()}));
-  const leaveSnap=await getDocs(collection(store,"publicClasses",mapping.classId,"leaveApplications"));
+  const leaveSnap=await getDocs(query(collection(store,"publicClasses",mapping.classId,"leaveApplications"),where("studentUid","==",auth.currentUser.uid)));
   const leaveApplications=leaveSnap.docs.filter(d=>d.data().studentUid===auth.currentUser.uid).map(d=>({id:d.id,...d.data()}));
   const students=classDetails.find(c=>c.id===mapping.classId)?.students||[];
   return {classes,students,attendance,classDetails,leaveApplications,notifications};
