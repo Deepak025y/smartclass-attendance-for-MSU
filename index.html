@@ -203,14 +203,14 @@ async function detectEnrollmentFace(source){
  return null;
 }
 async function processEnrollmentImage(file){
- const im=await imageFile(file);
+ const im=await imageFile(file),iw=im.naturalWidth||im.width,ih=im.naturalHeight||im.height;
  let result=await detectEnrollmentFace(im);
  if(result)return {descriptor:Array.from(result.descriptor),detected:true};
  // Try rotated copies for photos captured in portrait/landscape orientations.
  for(const angle of [90,270,180]){
   const c=document.createElement('canvas'),swap=angle===90||angle===270;
-  c.width=swap?im.naturalHeight:im.naturalWidth;c.height=swap?im.naturalWidth:im.naturalHeight;
-  const x=c.getContext('2d');x.translate(c.width/2,c.height/2);x.rotate(angle*Math.PI/180);x.drawImage(im,-im.naturalWidth/2,-im.naturalHeight/2);
+  c.width=swap?ih:iw;c.height=swap?iw:ih;
+  const x=c.getContext('2d');x.translate(c.width/2,c.height/2);x.rotate(angle*Math.PI/180);x.drawImage(im,-iw/2,-ih/2,iw,ih);
   result=await detectEnrollmentFace(c);
   if(result)return {descriptor:Array.from(result.descriptor),detected:true};
  }
