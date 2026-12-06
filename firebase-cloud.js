@@ -35,7 +35,14 @@ async function syncGroup(uid, group, items, key="id") {
   }
   for (const item of items) {
     const value = {...plain(item)};
-    if (group==="students") delete value.portalPassword;
+    if (group==="students") {
+      delete value.portalPassword;
+      // Firestore rejects arrays nested inside arrays. Store face samples as
+      // a map of flat descriptor arrays, then restore the array shape on load.
+      if (Array.isArray(value.descriptors)) {
+        value.descriptors = Object.fromEntries(value.descriptors.map((sample,index)=>[String(index),sample]));
+      }
+    }
     batch.set(doc(col,String(item[key])), value); count++;
     if (count===450) { await batch.commit(); batch=writeBatch(store); count=0; }
   }
@@ -122,7 +129,13 @@ export async function loadTeacher(uid){
   const groups=["classes","students","sessions","notifications"];
   const vals=await Promise.all(groups.map(g=>getDocs(ref(uid,g))));
   const out=empty();
-  groups.forEach((g,i)=>out[g]=vals[i].docs.map(d=>({id:d.id,...d.data()})));
+  groups.forEach((g,i)=>out[g]=vals[i].docs.map(d=>{
+    const item={id:d.id,...d.data()};
+    if(g==="students" && item.descriptors && !Array.isArray(item.descriptors)) {
+      item.descriptors=Object.keys(item.descriptors).sort((a,b)=>Number(a)-Number(b)).map(k=>item.descriptors[k]);
+    }
+    return item;
+  }));
   const owned=await getDocs(query(collection(store,"publicClasses"),where("teacherUid","==",uid)));
   for(const cls of owned.docs){
     const leaves=await getDocs(collection(store,"publicClasses",cls.id,"leaveApplications"));
