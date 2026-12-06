@@ -164,23 +164,28 @@ async function syncStudentAccountMappings(teacherUid,data){
   }
 }
 let saveQueue=Promise.resolve();
+async function saveStep(name, task){
+  try { await task(); }
+  catch(error) {
+    const detail=error?.message||String(error);
+    throw new Error("Cloud sync failed during "+name+": "+detail);
+  }
+}
 export async function saveTeacher(uid,data){
-  saveQueue=saveQueue.catch(()=>{}).then(async()=>{ await Promise.all([
-    syncGroup(uid,"classes",data.classes||[]),
-    syncGroup(uid,"students",data.students||[]),
-    syncGroup(uid,"sessions",data.sessions||[]),
-    syncGroup(uid,"notifications",data.notifications||[])
-  ]);
-  const attendance=[];
-  for(const [classId,days] of Object.entries(data.attendance||{}))
-    for(const [date,records] of Object.entries(days||{}))
-      attendance.push({id:String(classId)+"__"+String(date),classId,date,records:plain(records)});
-  await syncGroup(uid,"attendance",attendance);
-  // Keep the student-facing profile current when a teacher edits a roster entry.
-  await syncStudentAccountMappings(uid,data);
-  await syncPublic(uid,data);
-  await Promise.all((data.students||[]).map(student=>syncStudentAttendance(student,data)));
-  await syncStudentNotifications(uid,data);
+  saveQueue=saveQueue.catch(()=>{}).then(async()=>{
+    await saveStep("teacher classes",()=>syncGroup(uid,"classes",data.classes||[]));
+    await saveStep("teacher students",()=>syncGroup(uid,"students",data.students||[]));
+    await saveStep("teacher sessions",()=>syncGroup(uid,"sessions",data.sessions||[]));
+    await saveStep("teacher notifications",()=>syncGroup(uid,"notifications",data.notifications||[]));
+    const attendance=[];
+    for(const [classId,days] of Object.entries(data.attendance||{}))
+      for(const [date,records] of Object.entries(days||{}))
+        attendance.push({id:String(classId)+"__"+String(date),classId,date,records:plain(records)});
+    await saveStep("teacher attendance records",()=>syncGroup(uid,"attendance",attendance));
+    await saveStep("student account profiles",()=>syncStudentAccountMappings(uid,data));
+    await saveStep("public class records",()=>syncPublic(uid,data));
+    await saveStep("student attendance mirrors",()=>Promise.all((data.students||[]).map(student=>syncStudentAttendance(student,data))));
+    await saveStep("student notification mirrors",()=>syncStudentNotifications(uid,data));
   });
   return saveQueue;
 }
