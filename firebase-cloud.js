@@ -1,5 +1,4 @@
 import { firebaseConfig } from "./firebase-config.js";
-import { getMessaging, getToken, isSupported } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging.js";
 import { initializeApp, deleteApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {
   getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword,
@@ -265,6 +264,8 @@ export async function enableStudentPush(){
   if(!auth.currentUser) throw new Error("Sign in to your student account first.");
   if(!WEB_PUSH_VAPID_KEY || WEB_PUSH_VAPID_KEY.startsWith("PASTE_")) throw new Error("Firebase Web Push key has not been added yet. Generate a VAPID key in Firebase Console and add it to firebase-cloud.js.");
   if(!("serviceWorker" in navigator) || !("Notification" in window)) throw new Error("This browser does not support web push notifications.");
+  // Load optional messaging only when a student explicitly enables notifications.
+  const { getMessaging, getToken, isSupported } = await import("https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging.js");
   if(!(await isSupported())) throw new Error("Firebase messaging is not supported in this browser.");
   const permission=await Notification.requestPermission();
   if(permission!=="granted") throw new Error("Notification permission was not granted. Allow notifications for this site in Chrome settings.");
