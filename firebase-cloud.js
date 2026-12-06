@@ -223,20 +223,27 @@ export async function loginStudent(className,roll,password){
   return {user:cred.user,mapping};
 }
 export async function loadStudentData(mapping){
+  const user=auth.currentUser;
+  if(!user) throw new Error("Your student session has expired. Please log in again.");
+  if(!mapping?.classId || mapping.roll==null) throw new Error("Student profile is incomplete. Ask your teacher to check your account.");
+  if(mapping.studentUid && mapping.studentUid!==user.uid) throw new Error("This student profile does not belong to the signed-in account.");
   const classesSnap=await getDocs(query(collection(store,"publicClasses"),where("active","==",true)));
   const classes=classesSnap.docs.map(d=>({id:d.id,...d.data()}));
-  const classDetails=[];
-  for(const cls of classes){
+  // Load class summaries and the student's private records concurrently so a
+  // large class directory does not leave the portal waiting on sequential reads.
+  const classDetails=await Promise.all(classes.map(async cls=>{
     const attendanceSnap=await getDocs(collection(store,"publicClasses",cls.id,"attendance"));
     const days=attendanceSnap.docs.map(d=>d.data()).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
-    classDetails.push({...cls,studentCount:cls.studentCount||0,sessions:days.length,days});
-  }
-  const ownSnap=await getDocs(collection(store,"studentAccounts",auth.currentUser.uid,"attendance"));
+    return {...cls,studentCount:cls.studentCount||0,sessions:days.length,days};
+  }));
+  const [ownSnap,notificationSnap,leaveSnap]=await Promise.all([
+    getDocs(collection(store,"studentAccounts",user.uid,"attendance")),
+    getDocs(collection(store,"studentAccounts",user.uid,"notifications")),
+    getDocs(query(collection(store,"publicClasses",mapping.classId,"leaveApplications"),where("studentUid","==",user.uid)))
+  ]);
   const attendance={}; attendance[mapping.classId]={};
-  ownSnap.forEach(d=>{const v=d.data();attendance[mapping.classId][v.date]={[String(mapping.roll)]:v.status};});
-  const notificationSnap=await getDocs(collection(store,"studentAccounts",auth.currentUser.uid,"notifications"));
+  ownSnap.forEach(d=>{const v=d.data();if(v.date)attendance[mapping.classId][v.date]={[String(mapping.roll)]:v.status};});
   const notifications=notificationSnap.docs.map(d=>({id:d.id,...d.data()}));
-  const leaveSnap=await getDocs(query(collection(store,"publicClasses",mapping.classId,"leaveApplications"),where("studentUid","==",auth.currentUser.uid)));
   const leaveApplications=leaveSnap.docs.map(d=>({id:d.id,...d.data()}));
   return {classes,students:[],attendance,classDetails,leaveApplications,notifications};
 }
@@ -245,6 +252,9 @@ export async function updateLeave(classId,leaveId,status){
   await updateDoc(doc(store,"publicClasses",String(classId),"leaveApplications",String(leaveId)),{status,reviewedAt:new Date().toISOString()});
 }
 export async function submitStudentLeave(mapping,leave){
+  if(!auth.currentUser) throw new Error("Your student session has expired. Please log in again.");
+  if(!mapping?.classId || !mapping?.studentId) throw new Error("Student profile is incomplete. Please log in again.");
+  if(!leave?.from || !leave?.to || leave.to<leave.from || !String(leave.reason||"").trim()) throw new Error("Enter valid leave dates and a reason.");
   const id=crypto.randomUUID();
   await setDoc(doc(store,"publicClasses",mapping.classId,"leaveApplications",id),{
     ...plain(leave),studentUid:auth.currentUser.uid,studentId:mapping.studentId,
@@ -261,6 +271,8 @@ export async function restoreStudentSession(user){
   const snap=await getDoc(doc(store,"studentAccounts",user.uid));
   if(!snap.exists()) return null;
   const mapping=snap.data();
+  if(mapping.studentUid && mapping.studentUid!==user.uid) throw new Error("Student account mapping does not match this login.");
+  if(!mapping.classId || !mapping.studentId || mapping.roll==null) throw new Error("Student profile is incomplete. Ask your teacher to update the account.");
   return {user,mapping};
 }
 export function watchStudentUpdates(mapping, callbacks={}){
