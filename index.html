@@ -187,7 +187,7 @@ header>div:before{display:none!important}
 <script type="module" src="./firebase-cloud.js"></script>
 <script>
 const $=x=>document.getElementById(x);
-const waitCloud=async()=>{while(!window.msuFirebaseReady)await new Promise(r=>setTimeout(r,50));return window.msuFirebase};
+const waitCloud=async()=>{for(let i=0;i<300;i++){if(window.msuFirebaseReady)return window.msuFirebase;await new Promise(r=>setTimeout(r,50));}throw new Error('Firebase could not initialize. Check your internet connection and refresh the page.');};
 // Show a short branded intro, then reveal the existing application.
 window.addEventListener('load',()=>{const splash=$('splash');if(splash)setTimeout(()=>splash.classList.add('hide'),2600)});
 
