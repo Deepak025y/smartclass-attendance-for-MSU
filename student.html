@@ -8,11 +8,11 @@ const displayDateDMY=value=>{if(!value)return "";const m=String(value).match(/^(
 let db=null,student=null,mapping=null,activeClassId=null;
 function renderClassDetail(classId){
  const cls=db.classDetails.find(x=>x.id===classId);if(!cls){$("classDetail").innerHTML="";return}
- const days=Object.entries(db.attendance[classId]||{}).sort((a,b)=>b[0].localeCompare(a[0]));
+ const days=cls.days||[];
  let present=0,absent=0;
- days.forEach(([date,records])=>Object.values(records||{}).forEach(v=>{if(v==="P")present++;else if(v==="A")absent++}));
+ days.forEach(day=>{present+=Number(day.presentCount||0);absent+=Number(day.absentCount||0)});
  const pct=present+absent?100*present/(present+absent):0;
- $("classDetail").innerHTML=`<div class="item"><h3>${esc(cls.name)}</h3><div class="grid"><div class="metric"><strong>${cls.students.length}</strong><span>Students</span></div><div class="metric"><strong>${days.length}</strong><span>Sessions</span></div><div class="metric"><strong>${present}</strong><span>Present marks</span></div><div class="metric"><strong>${pct.toFixed(1)}%</strong><span>Class attendance rate</span></div></div><h3>Session analytics</h3>${days.length?`<table><tr><th>Date</th><th>Present</th><th>Absent</th></tr>${days.map(([date,records])=>{const vals=Object.values(records||{});return `<tr><td>${esc(displayDateDMY(date))}</td><td>${vals.filter(v=>v==="P").length}</td><td>${vals.filter(v=>v==="A").length}</td></tr>`}).join("")}</table>`:"<p class='muted'>No attendance sessions have been published for this class yet.</p>"}</div>`;
+ $("classDetail").innerHTML=`<div class="item"><h3>${esc(cls.name)}</h3><div class="grid"><div class="metric"><strong>${cls.students.length}</strong><span>Students</span></div><div class="metric"><strong>${days.length}</strong><span>Sessions</span></div><div class="metric"><strong>${present}</strong><span>Present marks</span></div><div class="metric"><strong>${pct.toFixed(1)}%</strong><span>Class attendance rate</span></div></div><h3>Session analytics</h3>${days.length?`<table><tr><th>Date</th><th>Present</th><th>Absent</th></tr>${days.map(day=>`<tr><td>${esc(displayDateDMY(day.date))}</td><td>${Number(day.presentCount||0)}</td><td>${Number(day.absentCount||0)}</td></tr>`).join("")}</table>`:"<p class='muted'>No attendance sessions have been published for this class yet.</p>"}</div>`;
 }
 function render(){
  const own=db.attendance[student.classId]||{};
