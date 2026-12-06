@@ -51,8 +51,7 @@ service cloud.firestore {
       allow create, update, delete: if signedIn() && isTeacher(request.auth.uid)
         && request.resource.data.teacherUid == request.auth.uid;
       match /students/{studentId} {
-        allow read: if signedIn();
-        allow write: if ownsClass(classId);
+        allow read, write: if ownsClass(classId);
       }
       match /attendance/{date} {
         allow read: if signedIn();
