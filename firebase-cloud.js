@@ -29,6 +29,7 @@ async function syncGroup(uid, group, items, key="id") {
   const keep = new Set(items.map(x=>String(x[key])));
   let batch = writeBatch(store), count = 0;
   for (const d of old.docs) if (!keep.has(d.id)) {
+    if(group==="students" && d.data().authUid) batch.delete(doc(store,"studentAccounts",String(d.data().authUid)));
     batch.delete(d.ref); count++;
     if (count===450) { await batch.commit(); batch=writeBatch(store); count=0; }
   }
@@ -39,6 +40,18 @@ async function syncGroup(uid, group, items, key="id") {
     if (count===450) { await batch.commit(); batch=writeBatch(store); count=0; }
   }
   if(count) await batch.commit();
+}
+async function syncStudentNotifications(uid,data){
+  for(const student of (data.students||[])){
+    if(!student.authUid) continue;
+    const col=collection(store,"studentAccounts",String(student.authUid),"notifications");
+    const old=await getDocs(col), items=(data.notifications||[]).filter(n=>n.studentId===student.id);
+    const keep=new Set(items.map(n=>String(n.id)));
+    let batch=writeBatch(store),count=0;
+    for(const d of old.docs) if(!keep.has(d.id)){batch.delete(d.ref);count++;}
+    for(const item of items){batch.set(doc(col,String(item.id)),plain(item));count++;}
+    if(count) await batch.commit();
+  }
 }
 async function syncPublic(uid, data) {
   const current = await getDocs(collection(store,"publicClasses"));
@@ -119,6 +132,7 @@ export async function saveTeacher(uid,data){
       attendance.push({id:String(classId)+"__"+String(date),classId,date,records:plain(records)});
   await syncGroup(uid,"attendance",attendance);
   await syncPublic(uid,data);
+  await syncStudentNotifications(uid,data);
   });
   return saveQueue;
 }
@@ -163,10 +177,12 @@ export async function loadStudentData(mapping){
     attendanceSnap.forEach(d=>attendance[cls.id][d.id]=d.data().records||{});
     classDetails.push({...cls,students:rosterSnap.docs.map(d=>({id:d.id,...d.data()})),sessions:attendanceSnap.docs.length});
   }
+  const notificationSnap=await getDocs(collection(store,"studentAccounts",auth.currentUser.uid,"notifications"));
+  const notifications=notificationSnap.docs.map(d=>({id:d.id,...d.data()}));
   const leaveSnap=await getDocs(collection(store,"publicClasses",mapping.classId,"leaveApplications"));
   const leaveApplications=leaveSnap.docs.filter(d=>d.data().studentUid===auth.currentUser.uid).map(d=>({id:d.id,...d.data()}));
   const students=classDetails.find(c=>c.id===mapping.classId)?.students||[];
-  return {classes,students,attendance,classDetails,leaveApplications};
+  return {classes,students,attendance,classDetails,leaveApplications,notifications};
 }
 export async function updateLeave(classId,leaveId,status){
   const {updateDoc}=await import("https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js");
