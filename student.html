@@ -48,14 +48,18 @@ function render(){
  $("leaves").innerHTML=(db.leaveApplications||[]).slice().sort((a,b)=>String(b.submittedAt||"").localeCompare(String(a.submittedAt||""))).map(x=>`<div class="item">${esc(displayDateDMY(x.from))} to ${esc(displayDateDMY(x.to))}<br>${esc(x.reason)}<br><span class="pill">${esc(x.status||"Pending")}</span></div>`).join("")||"<p class='muted'>No applications submitted.</p>";
 }
 $("loginBtn").onclick=async()=>{
- $("error").textContent="Connecting securely…";
+ const className=$("className").value.trim(),roll=$("roll").value.trim(),password=$("password").value;
+ if(!className||!roll||!password){$("error").textContent="Enter your class name, roll number and password.";return;}
+ const button=$("loginBtn");button.disabled=true;button.textContent="Signing in…";$("error").textContent="Connecting securely…";
  try{
-  const api=await getCloud();const result=await api.loginStudent($("className").value.trim(),$("roll").value.trim(),$("password").value);
+  const api=await getCloud();const result=await api.loginStudent(className,roll,password);
   await showStudentPortal(result.user,result.mapping);$("error").textContent="";
  }catch(err){$("error").textContent=err?.message||"Login failed. Check your connection and try again.";console.error("Student login failed:",err)}
+ finally{button.disabled=false;button.textContent="Log in";}
 };
 $("enablePush").onclick=async()=>{try{const api=await getCloud();await api.enableStudentPush();alert("Phone notifications enabled on this device.");}catch(err){$("error").textContent=err?.message||"Could not enable notifications.";alert($("error").textContent);}};
-$("refreshStudentData").onclick=()=>refreshStudentData(true);\n$("logout").onclick=async()=>{try{if(studentRefreshTimer){clearInterval(studentRefreshTimer);studentRefreshTimer=null}if(stopLiveUpdates){stopLiveUpdates();stopLiveUpdates=null}const api=await getCloud();await api.logout().catch(()=>{});db=null;student=null;mapping=null;$("home").classList.add("hidden");$("login").classList.remove("hidden")}catch(err){$("error").textContent=err?.message||"Could not log out."}};
+$("refreshStudentData").onclick=()=>refreshStudentData(true);
+$("logout").onclick=async()=>{try{if(studentRefreshTimer){clearInterval(studentRefreshTimer);studentRefreshTimer=null}if(stopLiveUpdates){stopLiveUpdates();stopLiveUpdates=null}const api=await getCloud();await api.logout().catch(()=>{});db=null;student=null;mapping=null;$("home").classList.add("hidden");$("login").classList.remove("hidden")}catch(err){$("error").textContent=err?.message||"Could not log out."}};
 
 async function refreshStudentData(manual=false){
  if(!student||studentRefreshBusy)return;
@@ -109,14 +113,26 @@ async function showStudentPortal(user,studentMapping){
   });
   if(studentRefreshTimer)clearInterval(studentRefreshTimer);
   studentRefreshTimer=setInterval(()=>refreshStudentData(false),20000);
- }catch(err){$("error").textContent=err.message||"Could not restore student portal."}
+ }catch(err){
+  if(stopLiveUpdates){stopLiveUpdates();stopLiveUpdates=null}
+  if(studentRefreshTimer){clearInterval(studentRefreshTimer);studentRefreshTimer=null}
+  student=null;mapping=null;db=null;
+  $("home").classList.add("hidden");$("login").classList.remove("hidden");
+  $("error").textContent=err?.message||"Could not load your student portal. Please sign in again.";
+  const api=await getCloud().catch(()=>null);if(api)await api.logout().catch(()=>{});
+  console.error("Student portal could not be loaded:",err);
+ }
  finally{restoring=false}
 }
 getCloud().then(api=>api.onStudentAuthStateChanged(async user=>{
  if(!user){if(stopLiveUpdates){stopLiveUpdates();stopLiveUpdates=null}return}
  if(student?.uid===user.uid&&db)return;
- try{const restored=await api.restoreStudentSession(user);if(restored)await showStudentPortal(user,restored.mapping)}
- catch(err){$("error").textContent=err?.message||"Could not restore your session.";console.error("Student session restore failed:",err)}
+ try{
+  const restored=await api.restoreStudentSession(user);
+  if(restored)await showStudentPortal(user,restored.mapping);
+  else{$("error").textContent="This signed-in account is not linked to a student profile. Please log in with your student class and roll number.";await api.logout().catch(()=>{});}
+ }
+ catch(err){$("error").textContent=err?.message||"Could not restore your session. Please sign in again.";console.error("Student session restore failed:",err)}
 })).catch(err=>{$("error").textContent="Firebase could not initialize: "+(err?.message||"Check your connection and Firebase configuration.");console.error("Firebase module initialization failed:",err)});
 
 $("leaveForm").onsubmit=async e=>{
