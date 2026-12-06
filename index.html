@@ -177,7 +177,7 @@ header>div:before{display:none!important}
 <div class="tabs"><button data-tab="manage">Classes & students</button><button data-tab="take" class="secondary">Take attendance</button><button data-tab="reports" class="secondary">Reports</button><button data-tab="analytics" class="secondary">Analytics</button><button data-tab="leave" class="secondary">Leave applications</button></div>
 <section id="manage">
 <div class="card"><h2>Create a class</h2><form id="classForm" class="row"><div><label>Class name</label><input id="className" placeholder="BCA First Year" required></div><div style="flex:0 0 150px;align-self:end"><button>Create class</button></div></form><div id="classes" class="scroll"></div></div>
-<div class="card"><h2>Register a student</h2><p class="muted">Add name, roll number and as many clear reference photos as needed. Use varied, well-lit images with one face per photo. Only images with a detectable face are used.</p><form id="studentForm"><div class="row"><div><label>Class</label><select id="studentClass" required></select></div><div><label>Student name</label><input id="sn" required></div><div><label>Roll number</label><input id="sr" required></div></div><div class="row"><div><label>Student portal password</label><input id="studentPortalPassword" type="password" minlength="6" placeholder="Set login password" required></div></div><label>Reference photos</label><input id="photos" type="file" accept="image/*" multiple required><div id="previews" class="previews"></div><p id="photoInfo" class="muted">No photos selected.</p><button id="addStudent">Register student</button></form><div id="students" class="scroll"></div></div></section>
+<div class="card"><h2>Register a student</h2><p class="muted">Add name, roll number and multiple reference photos. The system attempts every image using multiple face detectors and image orientations; photos with no detectable face cannot produce a usable biometric sample.</p><form id="studentForm"><div class="row"><div><label>Class</label><select id="studentClass" required></select></div><div><label>Student name</label><input id="sn" required></div><div><label>Roll number</label><input id="sr" required></div></div><div class="row"><div><label>Student portal password</label><input id="studentPortalPassword" type="password" minlength="6" placeholder="Set login password" required></div></div><label>Reference photos</label><input id="photos" type="file" accept="image/*" multiple required><div id="previews" class="previews"></div><p id="photoInfo" class="muted">No photos selected.</p><button id="addStudent">Register student</button></form><div id="students" class="scroll"></div></div></section>
 <section id="take" class="hidden"><div class="card"><h2>Live attendance</h2><div class="notice">Doorway mode: place a USB webcam at the classroom entrance, at face height, with even lighting. The camera processes multiple visible faces locally in your browser. For best accuracy, students should briefly face the camera as they enter. Camera access requires HTTPS (or localhost).</div><label>Class</label><select id="takeClass"></select><label>Doorway webcam</label><div class="row"><div><select id="cameraDevice"><option value="">Default camera</option></select></div><div style="flex:0 0 145px"><button id="refreshCameras" class="secondary" type="button">Find cameras</button></div></div><div class="camera-help"><strong>Use another phone as your doorway webcam:</strong> Install Camo Camera on your Android phone and Camo Studio on the Windows laptop, pair them over the same Wi-Fi or USB, then click <b>Find cameras</b> and select <b>Camo Camera</b> from this list. DroidCam or another virtual webcam can also appear here. Keep this page open while attendance is running.</div><div class="row" style="margin-top:10px"><div><button id="cameraBtn">Connect webcam</button></div><div><button id="startBtn" disabled>Start attendance</button></div><div><button id="stopBtn" disabled>Stop attendance</button></div></div><div class="video"><video id="video" playsinline autoplay muted></video><canvas id="overlay"></canvas></div><p id="camMsg" class="muted">Camera is off.</p><div class="stats"><div><strong id="presentCount">0</strong>Students marked present</div><div><strong id="reviewCount">0</strong>Unknown faces in current frame</div></div></div><div class="card"><h2>Live session results</h2><p class="muted">Only enrolled, confidently matched students are marked Present. When the teacher stops the session, all other students in the selected class are marked Absent automatically.</p><div id="live" class="scroll"></div><button id="saveBtn" disabled>Attendance is saved automatically when session stops</button></div></section>
 <section id="analytics" class="hidden"><div class="card"><h2>Attendance analytics</h2><p class="muted">Insights are calculated from finalized attendance records.</p><div class="row"><div><label>Class</label><select id="analyticsClass"></select></div><div><label>Low attendance threshold (%)</label><input id="threshold" type="number" min="1" max="100" value="75"></div><div style="flex:0 0 150px;align-self:end"><button id="refreshAnalytics" type="button">Update analysis</button></div></div><div id="analyticsSummary" class="analytics-grid"></div><div id="analyticsOutput"></div></div></section>
 <section id="leave" class="hidden"><div class="card"><h2>Student leave applications</h2><p class="muted">Review requests submitted through the student portal.</p><div id="leaveInbox"></div></div></section>
@@ -194,8 +194,28 @@ const splash=$('splash');if(splash)setTimeout(()=>splash.remove(),5000);
 
 const MODEL_SOURCES=['https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@master/weights','https://raw.githubusercontent.com/justadudewhohacks/face-api.js/master/weights'];
 async function ensureFaceApi(){if(window.faceapi)return;const urls=['https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js','https://unpkg.com/face-api.js@0.22.2/dist/face-api.min.js'];let last;for(const src of urls){try{await new Promise((resolve,reject)=>{const sc=document.createElement('script');sc.src=src;sc.onload=resolve;sc.onerror=()=>{sc.remove();reject(new Error('Could not load face library'))};document.head.appendChild(sc)});if(window.faceapi)return}catch(e){last=e}}throw last||new Error('Face library unavailable')}
-async function loadFaceModelsFromFallback(){let last;for(const base of MODEL_SOURCES){try{await Promise.all([faceapi.nets.tinyFaceDetector.loadFromUri(base),faceapi.nets.faceLandmark68TinyNet.loadFromUri(base),faceapi.nets.faceRecognitionNet.loadFromUri(base)]);return}catch(e){last=e;for(const n of [faceapi.nets.tinyFaceDetector,faceapi.nets.faceLandmark68TinyNet,faceapi.nets.faceRecognitionNet]){n._params=null}}}throw last||new Error('Face models unavailable')}
-const DETECT_OPTS=()=>new faceapi.TinyFaceDetectorOptions({inputSize:512,scoreThreshold:.40});
+async function loadFaceModelsFromFallback(){let last;for(const base of MODEL_SOURCES){try{await Promise.all([faceapi.nets.tinyFaceDetector.loadFromUri(base),faceapi.nets.ssdMobilenetv1.loadFromUri(base),faceapi.nets.faceLandmark68TinyNet.loadFromUri(base),faceapi.nets.faceRecognitionNet.loadFromUri(base)]);return}catch(e){last=e;for(const n of [faceapi.nets.tinyFaceDetector,faceapi.nets.ssdMobilenetv1,faceapi.nets.faceLandmark68TinyNet,faceapi.nets.faceRecognitionNet]){n._params=null}}}throw last||new Error('Face models unavailable')}
+const DETECT_OPTS=()=>new faceapi.TinyFaceDetectorOptions({inputSize:608,scoreThreshold:.18});
+const SSD_OPTS=()=>new faceapi.SsdMobilenetv1Options({minConfidence:.20,maxResults:10});
+async function detectEnrollmentFace(source){
+ const attempts=[()=>faceapi.detectAllFaces(source,DETECT_OPTS()).withFaceLandmarks(true).withFaceDescriptors(),()=>faceapi.detectAllFaces(source,SSD_OPTS()).withFaceLandmarks(true).withFaceDescriptors()];
+ for(const run of attempts){try{const found=await run();if(found&&found.length){found.sort((a,b)=>(b.detection.box.width*b.detection.box.height)-(a.detection.box.width*a.detection.box.height));return found[0]}}catch(e){console.debug('Detector fallback:',e)}}
+ return null;
+}
+async function processEnrollmentImage(file){
+ const im=await imageFile(file);
+ let result=await detectEnrollmentFace(im);
+ if(result)return {descriptor:Array.from(result.descriptor),detected:true};
+ // Try rotated copies for photos captured in portrait/landscape orientations.
+ for(const angle of [90,270,180]){
+  const c=document.createElement('canvas'),swap=angle===90||angle===270;
+  c.width=swap?im.naturalHeight:im.naturalWidth;c.height=swap?im.naturalWidth:im.naturalHeight;
+  const x=c.getContext('2d');x.translate(c.width/2,c.height/2);x.rotate(angle*Math.PI/180);x.drawImage(im,-im.naturalWidth/2,-im.naturalHeight/2);
+  result=await detectEnrollmentFace(c);
+  if(result)return {descriptor:Array.from(result.descriptor),detected:true};
+ }
+ return {detected:false};
+}
 let user=null,studentUser=null,db={classes:[],students:[],sessions:[],attendance:{},leaveApplications:[]},ready=false,stream=null,timer=null,running=false,busy=false,startTime=0,events=[],seen=new Set(),classTemplates=[],unknownCount=0,activeClassId=null;
 
 const getAccounts=()=>JSON.parse(localStorage.getItem('sc_accounts')||'[]');
@@ -244,20 +264,16 @@ $('studentForm').onsubmit=async e=>{
  if(!classId)return notice('Create a class first.','warn');
  if(db.students.some(s=>s.classId===classId&&s.roll.toLowerCase()===roll.toLowerCase()))return notice('Roll number already exists in this class.','warn');
  if(!files.length)return notice('Choose reference photos.','warn');
- let candidates=[],fail=0;$('addStudent').disabled=true;
+ let candidates=[],processed=0,unreadable=0;$('addStudent').disabled=true;
  try{
-  for(let i=0;i<files.length;i++){
-   $('photoInfo').textContent=`Analysing photo ${i+1} of ${files.length}…`;
-   try{
-    let im=await imageFile(files[i]);
-    let r=await faceapi.detectSingleFace(im,DETECT_OPTS()).withFaceLandmarks(true).withFaceDescriptor();
-    if(r){const area=r.detection.box.width*r.detection.box.height;const quality=(r.detection.score||0)*Math.sqrt(area);candidates.push({descriptor:Array.from(r.descriptor),quality})}else fail++;
-   }catch{fail++}
-  }
-  if(!candidates.length)return notice('No usable face samples were found. Please try clearer, front-facing, well-lit photos.','warn');
-  candidates.sort((a,b)=>b.quality-a.quality);
-  const desc=candidates.slice(0,12).map(x=>x.descriptor);
-  const student={id:uid(),classId,name,roll,descriptors:desc};try{const fb=await waitCloud();student.authUid=await fb.createStudentAccount({className:cname(classId),roll,password:$('studentPortalPassword').value,student,teacherUid:user.uid});}catch(err){return notice('Student account could not be created: '+err.message,'warn')}db.students.push(student);save();$('studentForm').reset();$('previews').innerHTML='';$('photoInfo').textContent='No photos selected.';render();notice(`Registered ${name}. Kept the ${desc.length} clearest face samples from ${files.length} photos.`,'good');
+  // Process every selected image with a small worker pool to keep the UI responsive.
+  let next=0;
+  const worker=async()=>{while(next<files.length){const i=next++;$('photoInfo').textContent=`Processing every photo: ${processed+unreadable+1} of ${files.length}…`;try{const result=await processEnrollmentImage(files[i]);if(result.detected){candidates.push(result.descriptor);processed++}else unreadable++}catch(err){unreadable++;console.debug('Photo skipped:',files[i]?.name,err)}}};
+  await Promise.all(Array.from({length:Math.min(3,files.length)},worker));
+  if(!candidates.length){$('photoInfo').textContent=`Processed ${files.length} photo(s); no detectable face samples were extracted.`;return notice('Photos were processed, but no face could be extracted. Please check that the images contain a visible face.','warn')}
+  // Keep every successfully extracted descriptor; do not discard samples by quality ranking.
+  const desc=candidates;
+  const student={id:uid(),classId,name,roll,descriptors:desc};try{const fb=await waitCloud();student.authUid=await fb.createStudentAccount({className:cname(classId),roll,password:$('studentPortalPassword').value,student,teacherUid:user.uid});}catch(err){return notice('Student account could not be created: '+err.message,'warn')}db.students.push(student);save();$('studentForm').reset();$('previews').innerHTML='';$('photoInfo').textContent='No photos selected.';render();$('photoInfo').textContent=`Completed: ${files.length} photos processed; ${processed} face samples saved; ${unreadable} photos had no extractable face.`;notice(`Registered ${name} with ${processed} face samples from ${files.length} photos.`,'good');
  }finally{$('addStudent').disabled=false}
 };
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-tab]').forEach(x=>x.className=x===b?'':'secondary');['manage','take','reports','analytics','leave'].forEach(t=>$(t).classList.toggle('hidden',t!==b.dataset.tab));if(b.dataset.tab==='reports')renderReports();if(b.dataset.tab==='analytics')renderAnalytics();if(b.dataset.tab==='leave')renderLeaveInbox()});
