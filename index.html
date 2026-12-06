@@ -232,7 +232,7 @@ const getAccounts=()=>JSON.parse(localStorage.getItem('sc_accounts')||'[]');
 function notice(t,kind=''){ const el=$('status'); if(!t){el.className='notice hidden';return;} el.textContent=t;el.className='notice'+(kind==='good'?' success':kind?' '+kind:''); }
 function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2)}
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-function save(){if(!user)return;let all=JSON.parse(localStorage.getItem('sc_data')||'{}');all[user.email]=db;localStorage.setItem('sc_data',JSON.stringify(all));if(user.uid&&window.msuFirebase){window.msuFirebase.saveTeacher(user.uid,db).then(()=>notice('Cloud data saved.','good')).catch(e=>notice('Cloud save failed: '+e.message,'warn'));}}
+async function save(){if(!user)return false;let all=JSON.parse(localStorage.getItem('sc_data')||'{}');all[user.email]=db;localStorage.setItem('sc_data',JSON.stringify(all));if(user.uid&&window.msuFirebase){try{await window.msuFirebase.saveTeacher(user.uid,db);notice('Cloud data saved and synced to student accounts.','good');return true}catch(e){notice('Cloud save failed: '+e.message,'warn');return false}}return true;}
 async function load(){if(user?.uid&&window.msuFirebase)db=await window.msuFirebase.loadTeacher(user.uid);else db=JSON.parse(localStorage.getItem('sc_data')||'{}')[user.email]||{classes:[],students:[],sessions:[],attendance:{},leaveApplications:[],notifications:[]};db.classes ||= [];db.students ||= [];db.sessions ||= [];db.attendance ||= {};db.leaveApplications ||= [];db.notifications ||= [];}
 async function enter(u){user=u;await load();$('auth').classList.add('hidden');$('app').classList.remove('hidden');$('logout').classList.remove('hidden');$('studentPortal').classList.add('hidden');$('welcome').textContent='Welcome, '+u.name;render();}
 $('loginTab').onclick=()=>{ $('loginForm').classList.remove('hidden');$('registerForm').classList.add('hidden');$('studentLoginForm').classList.add('hidden')};
@@ -353,19 +353,19 @@ function meanDescriptor(list){
 }
 $('stopBtn').onclick=()=>stop(true);
 function localDateKey(d=new Date()){const y=d.getFullYear(),m=String(d.getMonth()+1).padStart(2,'0'),day=String(d.getDate()).padStart(2,'0');return `${y}-${m}-${day}`}
-function finalizeSession(){
+async function finalizeSession(){
  const classId=activeClassId||$('takeClass').value,roster=db.students.filter(s=>s.classId===classId),date=localDateKey(new Date(startTime));
  db.attendance[classId] ||= {};db.attendance[classId][date] ||= {};
  const presentRolls=new Set(events.filter(e=>e.status==='Present').map(e=>String(e.roll)));
  roster.forEach(st=>{db.attendance[classId][date][String(st.roll)]=presentRolls.has(String(st.roll))?'P':'A'});
  db.sessions.push({id:uid(),classId,className:cname(classId),date,startedAt:new Date(startTime).toISOString(),endedAt:new Date().toISOString(),present:presentRolls.size,absent:roster.length-presentRolls.size,events:events.map(e=>({...e}))});
- events.filter(e=>e.status==='Present').forEach(e=>{db.notifications ||= [];db.notifications.push({id:uid(),studentId:e.studentId,studentName:e.name,message:'Your attendance is marked Present.',date,time:new Date().toISOString(),read:false});});save();render();$('saveBtn').disabled=true;
+ db.notifications ||= [];const noticeTime=new Date().toISOString();roster.forEach(st=>{const status=presentRolls.has(String(st.roll))?'Present':'Absent';db.notifications.push({id:uid(),studentId:String(st.id),studentName:st.name,message:'Your attendance is marked '+status+'.',date,time:noticeTime,read:false});});await save();render();$('saveBtn').disabled=true;
  notice(`Attendance saved for ${date}: ${presentRolls.size} Present, ${roster.length-presentRolls.size} Absent.`,'good');
 }
 function stop(saveAllowed){
  const wasRunning=running;running=false;if(timer)clearInterval(timer);timer=null;
  $('stopBtn').disabled=true;$('startBtn').disabled=!stream||!ready;$('camMsg').textContent='Doorway scanning stopped.';
- if(saveAllowed&&wasRunning)finalizeSession();else $('saveBtn').disabled=true;
+ if(saveAllowed&&wasRunning)finalizeSession().catch(e=>notice('Attendance cloud sync failed: '+e.message,'warn'));else $('saveBtn').disabled=true;
  $('takeClass').disabled=false;activeClassId=null;showEvents();
 }
 async function scan(){
