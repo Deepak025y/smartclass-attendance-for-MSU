@@ -2,10 +2,11 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
-    function isTeacher(teacherUid) {
-      return signedIn()
-        && request.auth.uid == teacherUid
-        && exists(/databases/$(database)/documents/teacherProfiles/$(teacherUid));
+    function isTeacher(uid) {
+      return signedIn() && request.auth.uid == uid
+        && exists(/databases/$(database)/documents/teacherProfiles/$(uid))
+        && get(/databases/$(database)/documents/teacherProfiles/$(uid)).data.role == 'teacher'
+        && get(/databases/$(database)/documents/teacherProfiles/$(uid)).data.active == true;
     }
     function ownsClass(classId) {
       return signedIn()
@@ -13,50 +14,46 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/publicClasses/$(classId)).data.teacherUid == request.auth.uid
         && isTeacher(request.auth.uid);
     }
-
-    // Teacher profiles are provisioned manually by the project administrator.
-    // A user cannot grant themselves teacher privileges from the client.
     match /teacherProfiles/{uid} {
       allow read: if signedIn() && request.auth.uid == uid;
       allow write: if false;
     }
-
-    // Private teacher workspace: contains face descriptors and roster administration data.
-    match /teacherData/{uid} {
+    match /teacherData/{uid}/{document=**} {
       allow read, write: if isTeacher(uid);
     }
-
-    // Student-to-roster mapping. Students may read only their own mapping.
     match /studentAccounts/{uid} {
       allow read: if signedIn() &&
-        (request.auth.uid == uid || (resource.data.teacherUid == request.auth.uid && isTeacher(request.auth.uid)));
-      allow create, update, delete: if false;
+        (request.auth.uid == uid ||
+         (resource.data.teacherUid == request.auth.uid && isTeacher(request.auth.uid)));
+      allow create: if signedIn() && isTeacher(request.auth.uid)
+        && request.resource.data.teacherUid == request.auth.uid
+        && request.resource.data.studentUid == uid;
+      allow update, delete: if signedIn() && isTeacher(request.auth.uid)
+        && resource.data.teacherUid == request.auth.uid;
     }
-
-    // Sanitized class information and attendance/analytics are visible to signed-in users.
-    // Never place passwords, face descriptors, private leave reasons, or private contact data here.
     match /publicClasses/{classId} {
       allow read: if signedIn();
-      allow create, update, delete: if signedIn()
-        && isTeacher(request.auth.uid)
+      allow create, update, delete: if signedIn() && isTeacher(request.auth.uid)
         && request.resource.data.teacherUid == request.auth.uid;
+      match /students/{studentId} {
+        allow read: if signedIn();
+        allow write: if ownsClass(classId);
+      }
+      match /attendance/{date} {
+        allow read: if signedIn();
+        allow write: if ownsClass(classId);
+      }
+      match /leaveApplications/{leaveId} {
+        allow read: if signedIn() &&
+          (resource.data.studentUid == request.auth.uid || ownsClass(classId));
+        allow create: if signedIn()
+          && request.resource.data.studentUid == request.auth.uid
+          && exists(/databases/$(database)/documents/studentAccounts/$(request.auth.uid))
+          && get(/databases/$(database)/documents/studentAccounts/$(request.auth.uid)).data.classId == classId
+          && request.resource.data.status == 'Pending';
+        allow update, delete: if ownsClass(classId);
+      }
     }
-
-    // Leave applications are private to the student who submitted them and the owning teacher.
-    match /publicClasses/{classId}/leaveApplications/{leaveId} {
-      allow read: if signedIn() &&
-        ((resource.data.studentUid == request.auth.uid) || ownsClass(classId));
-      allow create: if signedIn()
-        && request.resource.data.studentUid == request.auth.uid
-        && exists(/databases/$(database)/documents/studentAccounts/$(request.auth.uid))
-        && get(/databases/$(database)/documents/studentAccounts/$(request.auth.uid)).data.classId == classId
-        && request.resource.data.status == 'Pending';
-      allow update, delete: if ownsClass(classId);
-    }
-
-    // Everything else remains closed unless a rule is deliberately added.
-    match /{document=**} {
-      allow read, write: if false;
-    }
+    match /{document=**} { allow read, write: if false; }
   }
 }
