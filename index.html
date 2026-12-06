@@ -59,6 +59,7 @@ button:disabled{opacity:.48;cursor:not-allowed;box-shadow:none}
 .hidden{display:none!important}
 .notice{padding:13px 15px;border-radius:13px;background:#edf3ff;border:1px solid #dce7ff;color:#34528f;margin:12px 0}
 .warn{background:#fff7e8;border-color:#f4e1b9;color:#82520a}
+.success{background:#eaf8ef;border-color:#cfeeda;color:#176b3a}
 #auth{max-width:520px;margin:7vh auto 30px;padding:26px}
 #auth .tabs{width:100%}
 #auth .tabs button{flex:1}
@@ -228,7 +229,7 @@ async function processEnrollmentImage(file){
 let user=null,studentUser=null,db={classes:[],students:[],sessions:[],attendance:{},leaveApplications:[]},ready=false,stream=null,timer=null,running=false,busy=false,startTime=0,events=[],seen=new Set(),classTemplates=[],unknownCount=0,activeClassId=null;
 
 const getAccounts=()=>JSON.parse(localStorage.getItem('sc_accounts')||'[]');
-function notice(t,kind=''){ const el=$('status'); if(kind==='good'){el.className='notice hidden';return;} el.textContent=t;el.className='notice '+(kind||''); }
+function notice(t,kind=''){ const el=$('status'); if(!t){el.className='notice hidden';return;} el.textContent=t;el.className='notice'+(kind==='good'?' success':kind?' '+kind:''); }
 function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2)}
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function save(){if(!user)return;let all=JSON.parse(localStorage.getItem('sc_data')||'{}');all[user.email]=db;localStorage.setItem('sc_data',JSON.stringify(all));if(user.uid&&window.msuFirebase){window.msuFirebase.saveTeacher(user.uid,db).then(()=>notice('Cloud data saved.','good')).catch(e=>notice('Cloud save failed: '+e.message,'warn'));}}
@@ -237,7 +238,7 @@ async function enter(u){user=u;await load();$('auth').classList.add('hidden');$(
 $('loginTab').onclick=()=>{ $('loginForm').classList.remove('hidden');$('registerForm').classList.add('hidden');$('studentLoginForm').classList.add('hidden')};
 $('registerTab').onclick=()=>{ $('registerForm').classList.remove('hidden');$('loginForm').classList.add('hidden');$('studentLoginForm').classList.add('hidden')};
 $('studentLoginTab').onclick=()=>{ $('studentLoginForm').classList.remove('hidden');$('loginForm').classList.add('hidden');$('registerForm').classList.add('hidden')};
-$('registerForm').onsubmit=async e=>{e.preventDefault();try{const fb=await waitCloud();const u=await fb.registerTeacher($('rn').value,$('re').value,$('rp').value);const id=u.uid;await fb.logout();notice('You are registered','good')}catch(err){notice(err.message,'warn')}};
+$('registerForm').onsubmit=async e=>{e.preventDefault();try{const fb=await waitCloud();const u=await fb.registerTeacher($('rn').value,$('re').value,$('rp').value);await fb.logout();notice('Teacher account created. Give this Firebase UID to your university administrator for activation: '+u.uid,'good')}catch(err){notice(err.message,'warn')}};
 $('loginForm').onsubmit=async e=>{e.preventDefault();try{const fb=await waitCloud();const u=await fb.loginTeacher($('le').value,$('lp').value);await enter({uid:u.uid,email:u.email,name:u.displayName||u.email});notice('Signed in and connected to cloud data.','good')}catch(err){notice(err.message,'warn')}};
 $('logout').onclick=async()=>{stop(running);offCamera();const fb=await waitCloud();await fb.logout().catch(()=>{});user=null;$('app').classList.add('hidden');$('auth').classList.remove('hidden');$('logout').classList.add('hidden');notice('Logged out.')};
 
@@ -246,6 +247,8 @@ async function loadModels(){
   await ensureFaceApi();
   await loadFaceModelsFromFallback();
   ready=true;
+  if(stream)$('startBtn').disabled=false;
+  const retry=$('retryFaceModels');if(retry)retry.remove();
   notice('', 'good');
  }catch(e){
   ready=false;
@@ -322,7 +325,13 @@ async function startCamera(){
 }
 $('cameraBtn').onclick=startCamera;
 function offCamera(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('video').srcObject=null;$('startBtn').disabled=true}
-function fitOverlay(){let v=$('video'),c=$('overlay');if(v.videoWidth&&v.videoHeight){c.width=v.videoWidth;c.height=v.videoHeight}}
+function fitOverlay(){
+ const v=$('video'),c=$('overlay'),wrap=c.parentElement;if(!wrap)return;
+ const dpr=Math.max(1,Math.min(2,window.devicePixelRatio||1));
+ const w=Math.max(1,Math.round(wrap.clientWidth*dpr)),h=Math.max(1,Math.round(wrap.clientHeight*dpr));
+ if(c.width!==w||c.height!==h){c.width=w;c.height=h}
+}
+window.addEventListener('resize',fitOverlay);
 $('video').addEventListener('loadedmetadata',fitOverlay);
 $('startBtn').onclick=()=>{
  if(!ready)return notice('Face recognition is unavailable. Reload the app and try again.','warn');
@@ -332,7 +341,7 @@ $('startBtn').onclick=()=>{
  if(!roster.length)return notice('Register students in this class first.','warn');
  // Cache one normalized mean descriptor per student, rather than comparing every
  // stored photo on every camera frame. Each detected face is still matched separately.
- classTemplates=roster.filter(s=>Array.isArray(s.descriptors)&&s.descriptors.length);
+ classTemplates=roster.filter(s=>Array.isArray(s.descriptors)&&s.descriptors.some(d=>d&&d.length===128)).map(student=>({student}));
  if(!classTemplates.length)return notice('This class has no usable face reference images yet. Re-register at least one clear face photo for each student.','warn');
  activeClassId=$('takeClass').value;$('takeClass').disabled=true;
  running=true;startTime=Date.now();events=[];seen=new Set();unknownCount=0;$('startBtn').disabled=true;$('stopBtn').disabled=false;$('saveBtn').disabled=true;$('camMsg').textContent='Attendance is in progress.';showEvents();scan();timer=setInterval(scan,700);
@@ -360,54 +369,98 @@ function stop(saveAllowed){
  $('takeClass').disabled=false;activeClassId=null;showEvents();
 }
 async function scan(){
- if(!running||busy||!stream||$('video').readyState<2)return;busy=true;
+ if(!running||busy||!stream||$('video').readyState<2)return;
+ busy=true;
  const v=$('video'),c=$('overlay');
  try{
-  if(c.width!==v.videoWidth||c.height!==v.videoHeight)fitOverlay();
-  const ctx=c.getContext('2d');ctx.clearRect(0,0,c.width,c.height);
-  // Run the full recognition pipeline first. If descriptor extraction fails,
-  // fall back to detector-only boxes so faces are still visibly outlined.
-  let rs=[];
-  try{
-   rs=await faceapi.detectAllFaces(v,DETECT_OPTS()).withFaceLandmarks(true).withFaceDescriptors();
-  }catch(recognitionError){
-   console.warn('Face descriptor pipeline failed; trying detector-only overlay:',recognitionError);
-   const detections=await faceapi.detectAllFaces(v,DETECT_OPTS());
-   detections.forEach((r,i)=>{
-    const b=r.box;ctx.strokeStyle='#f0b429';ctx.lineWidth=4;ctx.strokeRect(b.x,b.y,b.width,b.height);
-    const label='Face detected';ctx.font='bold 16px system-ui';const w=ctx.measureText(label).width+14,y=Math.max(0,b.y-27);
-    ctx.fillStyle='#9a6500';ctx.fillRect(b.x,y,w,27);ctx.fillStyle='white';ctx.fillText(label,b.x+7,y+19);
-   });
-   unknownCount=detections.length;
-   $('camMsg').textContent=detections.length
-    ? detections.length+' face(s) detected, but recognition could not finish. Check the face models and reload.'
-    :'Camera is scanning, but no face is detected. Move closer, face the camera and improve lighting.';
+  fitOverlay();
+  const ctx=c.getContext('2d');
+  if(!ctx)throw new Error('Face overlay canvas is unavailable');
+  const dpr=Math.max(1,Math.min(2,window.devicePixelRatio||1));
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,c.width/dpr,c.height/dpr);
+  const wrapRect=c.getBoundingClientRect(),videoRect=v.getBoundingClientRect();
+  const sourceW=v.videoWidth||1,sourceH=v.videoHeight||1;
+  const sourceRatio=sourceW/sourceH,videoBoxRatio=videoRect.width/videoRect.height;
+  const drawW=videoBoxRatio>sourceRatio?videoRect.height*sourceRatio:videoRect.width;
+  const drawH=videoBoxRatio>sourceRatio?videoRect.height:videoRect.width/sourceRatio;
+  const offsetX=videoRect.left-wrapRect.left+(videoRect.width-drawW)/2;
+  const offsetY=videoRect.top-wrapRect.top+(videoRect.height-drawH)/2;
+  const sx=drawW/sourceW,sy=drawH/sourceH;
+  const paint=(box,label,color)=>{
+   const x=offsetX+box.x*sx,y=offsetY+box.y*sy,w=box.width*sx,h=box.height*sy;
+   ctx.strokeStyle=color;ctx.lineWidth=3;ctx.strokeRect(x,y,w,h);
+   ctx.font='bold 15px system-ui';const textWidth=ctx.measureText(label).width+14;
+   const tagY=Math.max(offsetY,y-27);
+   ctx.fillStyle=color;ctx.fillRect(x,tagY,textWidth,25);
+   ctx.fillStyle='#fff';ctx.fillText(label,x+7,tagY+18);
+  };
+  const presets=[
+   {inputSize:416,scoreThreshold:.35},
+   {inputSize:608,scoreThreshold:.18},
+   {inputSize:320,scoreThreshold:.15}
+  ];
+  let rs=[],usedPreset=null,lastRecognitionError=null;
+  // Try progressively more sensitive settings so smaller doorway faces are not
+  // silently discarded by the original high threshold.
+  for(const preset of presets){
+   try{
+    const found=await faceapi.detectAllFaces(v,new faceapi.TinyFaceDetectorOptions(preset))
+      .withFaceLandmarks(true).withFaceDescriptors();
+    if(found.length){rs=found;usedPreset=preset;break;}
+   }catch(err){lastRecognitionError=err;console.warn('Face descriptor pass failed:',preset,err)}
+  }
+  if(rs.length){
+   let frameUnknown=0;
+   for(const r of rs){
+    const b=r.detection.box;
+    // Paint the detection immediately; identity matching must never control
+    // whether a face outline is visible.
+    paint(b,'Face detected','#b7791f');
+    const ranked=classTemplates.map(t=>{
+     const samples=(t.student.descriptors||[]).filter(d=>d&&d.length===128);
+     const distances=samples.map(d=>faceapi.euclideanDistance(r.descriptor,new Float32Array(d)));
+     return {student:t.student,d:distances.length?Math.min(...distances):Infinity};
+    }).sort((x,y)=>x.d-y.d);
+    const best=ranked[0],second=ranked[1];
+    const ok=!!best&&best.d<.48&&(!second||second.d-best.d>=.045);
+    const st=ok?best.student:null,roll=st?String(st.roll):null,already=roll&&seen.has(roll);
+    const label=ok?`${st.name}${already?' · present':''}`:'Not matched';
+    paint(b,label,ok?'#16804a':'#64748b');
+    if(ok&&!already){
+     seen.add(roll);
+     events.push({id:uid(),studentId:st.id,name:st.name,roll,distance:+best.d.toFixed(3),time:new Date().toISOString(),status:'Present',classId:activeClassId||$('takeClass').value});
+    }
+    if(!ok)frameUnknown++;
+   }
+   unknownCount=frameUnknown;
+   $('camMsg').textContent='Scanning · '+rs.length+' face(s) detected'+(usedPreset?.inputSize!==416?' · enhanced low-light/small-face pass':'')+'.';
    showEvents();
    return;
   }
-  let frameUnknown=0;
-  for(const r of rs){
-   const b=r.detection.box;
-   const ranked=classTemplates.map(t=>{
-    const distances=(t.student.descriptors||[]).map(d=>faceapi.euclideanDistance(r.descriptor,new Float32Array(d)));
-    return {student:t.student,d:distances.length?Math.min(...distances):Infinity};
-   }).sort((a,b)=>a.d-b.d);
-   const best=ranked[0],second=ranked[1],ok=!!best&&best.d<.48&&(!second||second.d-best.d>=.045);
-   const st=ok?best.student:null,roll=st?String(st.roll):null,already=roll&&seen.has(roll);
-   ctx.strokeStyle=ok?'#18b765':'#9aa4b2';ctx.lineWidth=4;ctx.strokeRect(b.x,b.y,b.width,b.height);
-   const label=ok?`${st.name}${already?' · present':''}`:'Face detected · not matched';ctx.font='bold 16px system-ui';const w=ctx.measureText(label).width+14,y=Math.max(0,b.y-27);
-   ctx.fillStyle=ok?'#16804a':'#566274';ctx.fillRect(b.x,y,w,27);ctx.fillStyle='white';ctx.fillText(label,b.x+7,y+19);
-   if(ok&&!already){seen.add(roll);events.push({id:uid(),studentId:st.id,name:st.name,roll,distance:+best.d.toFixed(3),time:new Date().toISOString(),status:'Present',classId:activeClassId||$('takeClass').value})}
-   if(!ok)frameUnknown++;
+  // If the descriptor/landmark pipeline returns no usable result, run the
+  // detector by itself. This still gives a visible box and isolates the fault.
+  let detections=[],detectorError=null;
+  for(const preset of presets){
+   try{
+    const found=await faceapi.detectAllFaces(v,new faceapi.TinyFaceDetectorOptions(preset));
+    if(found.length){detections=found;break;}
+   }catch(err){detectorError=err;console.warn('Detector-only pass failed:',preset,err)}
   }
-  unknownCount=frameUnknown;
-  $('camMsg').textContent=rs.length
-   ?'Attendance scanning is active · '+rs.length+' face(s) detected.'
-   :'Camera is scanning, but no face is detected. Move closer, face the camera and improve lighting.';
+  detections.forEach(r=>paint(r.box,'Face detected · not matched','#b7791f'));
+  unknownCount=detections.length;
+  if(detections.length){
+   $('camMsg').textContent=detections.length+' face(s) detected. Face identity matching is not ready for this frame.';
+  }else if(detectorError||lastRecognitionError){
+   const err=detectorError||lastRecognitionError;
+   $('camMsg').textContent='Face detection error: '+(err?.message||'model inference failed')+'. Check model downloads and reload.';
+  }else{
+   $('camMsg').textContent='Scanning is active, but no face is detected. Move closer, face the camera and improve lighting.';
+  }
   showEvents();
  }catch(e){
   console.warn('Face scan failed:',e);
-  $('camMsg').textContent='Face scan error: '+(e?.message||'unknown error')+'. Check internet/model loading and reload.';
+  $('camMsg').textContent='Face scan error: '+(e?.message||'unknown error');
  }finally{busy=false}
 }
 function showEvents(){
