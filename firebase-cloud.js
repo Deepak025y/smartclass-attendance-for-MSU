@@ -165,7 +165,8 @@ export async function loadTeacher(uid){
   return out;
 }
 export async function loadTeacherLeaveApplications(teacherUid){
-  if(!teacherUid || auth.currentUser?.uid!==teacherUid) throw new Error("Teacher session is not active.");
+  if(!teacherUid) throw new Error("Teacher account ID is missing.");
+  await requireTeacherSession(teacherUid);
   const owned=await getDocs(query(collection(store,"publicClasses"),where("teacherUid","==",teacherUid)));
   const rows=await Promise.all(owned.docs.map(async cls=>{
     const snap=await getDocs(collection(store,"publicClasses",cls.id,"leaveApplications"));
@@ -177,8 +178,9 @@ export async function loadTeacherLeaveApplications(teacherUid){
     return tb-ta;
   });
 }
-export function watchTeacherLeaveApplications(teacherUid,callbacks={}){
-  if(!teacherUid || auth.currentUser?.uid!==teacherUid) throw new Error("Teacher session is not active.");
+export async function watchTeacherLeaveApplications(teacherUid,callbacks={}){
+  if(!teacherUid) throw new Error("Teacher account ID is missing.");
+  await requireTeacherSession(teacherUid);
   const stops=new Map();let closed=false;
   const publish=()=>{
     if(closed)return;
