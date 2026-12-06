@@ -189,7 +189,7 @@ header>div:before{display:none!important}
 const $=x=>document.getElementById(x);
 const waitCloud=async()=>{for(let i=0;i<300;i++){if(window.msuFirebaseReady)return window.msuFirebase;await new Promise(r=>setTimeout(r,50));}throw new Error('Firebase could not initialize. Check your internet connection and refresh the page.');};
 // Show a short branded intro, then reveal the existing application.
-window.addEventListener('load',()=>{const splash=$('splash');if(splash)setTimeout(()=>splash.classList.add('hide'),2600)});
+const splash=$('splash');if(splash)setTimeout(()=>splash.classList.add('hide'),1800);
 
 const MODEL_SOURCES=['https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@master/weights','https://raw.githubusercontent.com/justadudewhohacks/face-api.js/master/weights'];
 async function ensureFaceApi(){if(window.faceapi)return;const urls=['https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js','https://unpkg.com/face-api.js@0.22.2/dist/face-api.min.js'];let last;for(const src of urls){try{await new Promise((resolve,reject)=>{const sc=document.createElement('script');sc.src=src;sc.onload=resolve;sc.onerror=()=>{sc.remove();reject(new Error('Could not load face library'))};document.head.appendChild(sc)});if(window.faceapi)return}catch(e){last=e}}throw last||new Error('Face library unavailable')}
