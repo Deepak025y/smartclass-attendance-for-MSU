@@ -146,6 +146,48 @@ export async function loadTeacher(uid){
   for(const d of att.docs){const v=d.data();out.attendance[v.classId] ||= {};out.attendance[v.classId][v.date]=v.records||{};}
   return out;
 }
+export async function loadTeacherLeaveApplications(teacherUid){
+  if(!teacherUid || auth.currentUser?.uid!==teacherUid) throw new Error("Teacher session is not active.");
+  const owned=await getDocs(query(collection(store,"publicClasses"),where("teacherUid","==",teacherUid)));
+  const rows=await Promise.all(owned.docs.map(async cls=>{
+    const snap=await getDocs(collection(store,"publicClasses",cls.id,"leaveApplications"));
+    return snap.docs.map(d=>({id:d.id,...d.data(),classId:cls.id}));
+  }));
+  return rows.flat().sort((a,b)=>{
+    const ta=a.submittedAt?.toMillis?.()||Date.parse(a.submittedAt||0)||0;
+    const tb=b.submittedAt?.toMillis?.()||Date.parse(b.submittedAt||0)||0;
+    return tb-ta;
+  });
+}
+export function watchTeacherLeaveApplications(teacherUid,callbacks={}){
+  if(!teacherUid || auth.currentUser?.uid!==teacherUid) throw new Error("Teacher session is not active.");
+  const stops=new Map();let closed=false;
+  const publish=()=>{
+    if(closed)return;
+    const all=[];
+    for(const list of stops.values()) if(Array.isArray(list.items)) all.push(...list.items);
+    all.sort((a,b)=>{
+      const ta=a.submittedAt?.toMillis?.()||Date.parse(a.submittedAt||0)||0;
+      const tb=b.submittedAt?.toMillis?.()||Date.parse(b.submittedAt||0)||0;
+      return tb-ta;
+    });
+    callbacks.onChange?.(all);
+  };
+  const stopParents=onSnapshot(query(collection(store,"publicClasses"),where("teacherUid","==",teacherUid)),snap=>{
+    const active=new Set(snap.docs.map(d=>d.id));
+    for(const [id,item] of stops) if(!active.has(id)){item.stop();stops.delete(id);}
+    for(const cls of snap.docs) if(!stops.has(cls.id)){
+      const item={items:[],stop:null};
+      item.stop=onSnapshot(collection(store,"publicClasses",cls.id,"leaveApplications"),sub=>{
+        item.items=sub.docs.map(d=>({id:d.id,...d.data(),classId:cls.id}));
+        publish();
+      },err=>callbacks.onError?.(err));
+      stops.set(cls.id,item);
+    }
+    publish();
+  },err=>callbacks.onError?.(err));
+  return ()=>{closed=true;stopParents();for(const item of stops.values())item.stop();stops.clear();};
+}
 async function syncStudentAccountMappings(teacherUid,data){
   const classes=data.classes||[];
   for(const student of (data.students||[])){
