@@ -50,6 +50,13 @@ assert.match(index, /Teacher account created\. Give this Firebase UID/);
 assert.match(student, /loginBtn/);
 assert.match(cloud, /export async function loginStudent/);
 assert.match(cloud, /export async function saveTeacher/);
+assert.match(cloud, /async function syncStudentAccountMappings/);
+assert.match(cloud, /await syncStudentAccountMappings\(uid,data\)/);
+assert.match(cloud, /callbacks\.onProfile/);
+assert.match(cloud, /callbacks\.onClasses/);
+assert.match(student, /announcePresent\(/);
+assert.match(student, /onNotifications:value=>/);
+assert.match(rules, /match \/notifications\/\{notificationId\}[\s\S]*?allow read: if signedIn\(\) && \(request\.auth\.uid == uid \|\|/);
 assert.ok(rules.includes("match /{document=**} { allow read, write: if false; }"), "Firestore must retain default-deny rules");
 
 console.log("SmartClass static smoke checks passed.");
