@@ -7,7 +7,7 @@ Project ID: `maharaja-sayajirao-university`
 - Teacher accounts use Firebase Authentication email/password.
 - Teacher records, classes, face descriptors, sessions and attendance are stored in private Firestore subcollections.
 - Students sign in with **Class name + Roll number + password**. Student passwords are held by Firebase Authentication, not Firestore.
-- Student-facing class rosters and attendance summaries are published separately without face descriptors.
+- Students see class names, class sizes and aggregate session analytics. Individual attendance is stored in private per-student records, not exposed to other students.
 - Student leave applications are private to the student and the owning teacher.
 - Attendance notifications are written to a private per-student subcollection.
 - The standalone student portal includes a directory of active classes and class-level attendance summaries.
