@@ -2,25 +2,42 @@
 
 Project ID: `maharaja-sayajirao-university`
 
-## Current state
-- Firebase Authentication Email/Password provider is enabled.
-- Cloud Firestore Standard database exists.
-- The current Firestore rules deny all access.
-- `firebase-config.js` contains the web app config (safe to include in browser code).
-- `firestore.rules` is a restrictive starting ruleset. It does not make the existing localStorage app cloud-enabled by itself.
+## Code now connected
 
-## Required one-time Firebase Console steps
+- Teacher accounts use Firebase Authentication email/password.
+- Teacher records, classes, face descriptors, sessions and attendance are stored in private Firestore subcollections.
+- Students sign in with **Class name + Roll number + password**. Student passwords are held by Firebase Authentication, not Firestore.
+- Student-facing class rosters and attendance summaries are published separately without face descriptors.
+- Student leave applications are private to the student and the owning teacher.
+- Attendance notifications are written to a private per-student subcollection.
+- The standalone student portal includes a directory of active classes and class-level attendance summaries.
 
-1. Open https://console.firebase.google.com/project/maharaja-sayajirao-university/firestore/rules
-2. Replace the current rules with the contents of `firestore.rules`, then click **Publish**.
-3. In Firestore **Data**, create a collection named `teacherProfiles`.
-4. Create a document whose document ID is the Firebase Auth UID of the teacher account that should administer this app. The document can contain:
-   `{ "role": "teacher", "active": true }`
-   The UID is available in Authentication → Users after the teacher account signs in once. Do not use an email address as the document ID.
-5. Keep all other collections empty; the application should create data documents after the cloud code is connected.
+## One-time Firebase Console steps
 
-## Student credentials model
-The intended student sign-in is **Class + Roll number + password**. Firebase Auth email/password accounts can support this without asking students for email by assigning each student a deterministic internal sign-in alias. The alias must be generated from a normalized class ID and roll number, while the password is held only by Firebase Authentication—not in Firestore or localStorage. Duplicate roll numbers in different classes are therefore distinct.
+The application code is committed to GitHub, but your Firestore database still blocks all access until you publish the updated rules.
 
-## Important
-Do not publish permissive rules such as `allow read, write: if request.auth != null`. Do not store face descriptors, student passwords, or private leave reasons in public class documents. Face descriptors must remain teacher-only. This repository currently has a localStorage-based application; publishing these rules alone does not migrate existing data or enable cross-device sync. The application code still needs its Firebase Auth/Firestore integration and a one-time import of any local records.
+1. Open [Firestore Rules](https://console.firebase.google.com/project/maharaja-sayajirao-university/firestore/rules).
+2. Open the repository file [firestore.rules](https://github.com/Deepak025y/smartclass-attendance-for-MSU/blob/main/firestore.rules), copy its complete contents, paste them into the Rules editor, and click **Publish**.
+3. Open [Authentication → Users](https://console.firebase.google.com/project/maharaja-sayajirao-university/authentication/users).
+4. Open the teacher portal and choose **Create teacher account**. Use the teacher's university email and a strong password. The portal displays the new Firebase Auth UID.
+5. In Firestore **Data**, create collection `teacherProfiles`. Create a document whose document ID is exactly that UID. Add these fields:
+   - `role` — string — `teacher`
+   - `active` — boolean — `true`
+6. Return to the teacher portal and sign in with that email/password. The dashboard should load from Firestore.
+
+If the teacher account already exists in Authentication, use its UID from Authentication → Users instead of creating a duplicate account.
+
+## Student accounts
+
+Register students from the teacher portal after the teacher account is activated. Enter the class, name, roll number, password and face reference photos. The portal creates the student's Firebase Authentication account and mapping. Students sign in using the exact class name used during registration, their roll number and the password set by the teacher.
+
+Roll numbers can repeat in different classes. Use distinct class names for distinct classes because the internal student sign-in alias is derived from the class name and roll number. Keep class names stable after students are registered.
+
+## Data and migration notes
+
+- Existing localStorage accounts and attendance are not automatically imported into Firebase. Keep the old browser data until a separate migration has been planned and verified.
+- Student face descriptors remain in the teacher-only Firestore workspace. Only name, roll number, class information and attendance records are published to signed-in student views.
+- The student portal can show active classes and class-level attendance analytics. Student notifications are private to the matching student account.
+- Background push notifications are not configured; notifications currently appear in the signed-in student portal after data is synchronized.
+- Do not change the security rules to broad authenticated-user read/write access. Do not put passwords, face descriptors, or private leave reasons in public class documents.
+- The Firebase web config in `firebase-config.js` is public client configuration. Never put a service-account private key in this repository.
