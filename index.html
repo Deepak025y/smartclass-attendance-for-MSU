@@ -59,6 +59,7 @@ button:disabled{opacity:.48;cursor:not-allowed;box-shadow:none}
 .hidden{display:none!important}
 .notice{padding:13px 15px;border-radius:13px;background:#edf3ff;border:1px solid #dce7ff;color:#34528f;margin:12px 0}
 .warn{background:#fff7e8;border-color:#f4e1b9;color:#82520a}
+.success{background:#eaf8ef;border-color:#cfeeda;color:#176b3a}
 #auth{max-width:520px;margin:7vh auto 30px;padding:26px}
 #auth .tabs{width:100%}
 #auth .tabs button{flex:1}
@@ -228,7 +229,7 @@ async function processEnrollmentImage(file){
 let user=null,studentUser=null,db={classes:[],students:[],sessions:[],attendance:{},leaveApplications:[]},ready=false,stream=null,timer=null,running=false,busy=false,startTime=0,events=[],seen=new Set(),classTemplates=[],unknownCount=0,activeClassId=null;
 
 const getAccounts=()=>JSON.parse(localStorage.getItem('sc_accounts')||'[]');
-function notice(t,kind=''){ const el=$('status'); if(kind==='good'){el.className='notice hidden';return;} el.textContent=t;el.className='notice '+(kind||''); }
+function notice(t,kind=''){ const el=$('status'); if(!t){el.className='notice hidden';return;} el.textContent=t;el.className='notice'+(kind==='good'?' success':kind?' '+kind:''); }
 function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2)}
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function save(){if(!user)return;let all=JSON.parse(localStorage.getItem('sc_data')||'{}');all[user.email]=db;localStorage.setItem('sc_data',JSON.stringify(all));if(user.uid&&window.msuFirebase){window.msuFirebase.saveTeacher(user.uid,db).then(()=>notice('Cloud data saved.','good')).catch(e=>notice('Cloud save failed: '+e.message,'warn'));}}
@@ -237,7 +238,7 @@ async function enter(u){user=u;await load();$('auth').classList.add('hidden');$(
 $('loginTab').onclick=()=>{ $('loginForm').classList.remove('hidden');$('registerForm').classList.add('hidden');$('studentLoginForm').classList.add('hidden')};
 $('registerTab').onclick=()=>{ $('registerForm').classList.remove('hidden');$('loginForm').classList.add('hidden');$('studentLoginForm').classList.add('hidden')};
 $('studentLoginTab').onclick=()=>{ $('studentLoginForm').classList.remove('hidden');$('loginForm').classList.add('hidden');$('registerForm').classList.add('hidden')};
-$('registerForm').onsubmit=async e=>{e.preventDefault();try{const fb=await waitCloud();const u=await fb.registerTeacher($('rn').value,$('re').value,$('rp').value);const id=u.uid;await fb.logout();notice('You are registered','good')}catch(err){notice(err.message,'warn')}};
+$('registerForm').onsubmit=async e=>{e.preventDefault();try{const fb=await waitCloud();const u=await fb.registerTeacher($('rn').value,$('re').value,$('rp').value);await fb.logout();notice('Teacher account created. Give this Firebase UID to your university administrator for activation: '+u.uid,'good')}catch(err){notice(err.message,'warn')}};
 $('loginForm').onsubmit=async e=>{e.preventDefault();try{const fb=await waitCloud();const u=await fb.loginTeacher($('le').value,$('lp').value);await enter({uid:u.uid,email:u.email,name:u.displayName||u.email});notice('Signed in and connected to cloud data.','good')}catch(err){notice(err.message,'warn')}};
 $('logout').onclick=async()=>{stop(running);offCamera();const fb=await waitCloud();await fb.logout().catch(()=>{});user=null;$('app').classList.add('hidden');$('auth').classList.remove('hidden');$('logout').classList.add('hidden');notice('Logged out.')};
 
