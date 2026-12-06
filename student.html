@@ -80,6 +80,7 @@ async function showStudentPortal(user,studentMapping){
  try{
   mapping=studentMapping;student={id:mapping.studentId,name:mapping.name,roll:mapping.roll,classId:mapping.classId,uid:user.uid};
   const api=await getCloud();db=await api.loadStudentData(mapping);
+  $("syncStatus").textContent="Live attendance updates are connected."; $("syncStatus").style.color="#168653";
   $("login").classList.add("hidden");$("home").classList.remove("hidden");render();
   if(stopLiveUpdates)stopLiveUpdates();
   stopLiveUpdates=api.watchStudentUpdates(mapping,{
@@ -100,8 +101,14 @@ async function showStudentPortal(user,studentMapping){
     });
    },
    onLeaveApplications:value=>{db.leaveApplications=value;render()},
-   onError:error=>console.warn("Live student update:",error)
+   onError:error=>{
+    $("syncStatus").textContent="Live update connection issue: "+(error?.message||"trying to reconnect");
+    $("syncStatus").style.color="#b91c1c";
+    console.warn("Live student update:",error);
+  }
   });
+  if(studentRefreshTimer)clearInterval(studentRefreshTimer);
+  studentRefreshTimer=setInterval(()=>refreshStudentData(false),20000);
  }catch(err){$("error").textContent=err.message||"Could not restore student portal."}
  finally{restoring=false}
 }
