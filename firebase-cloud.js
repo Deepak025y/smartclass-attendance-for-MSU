@@ -146,6 +146,23 @@ export async function loadTeacher(uid){
   for(const d of att.docs){const v=d.data();out.attendance[v.classId] ||= {};out.attendance[v.classId][v.date]=v.records||{};}
   return out;
 }
+async function syncStudentAccountMappings(teacherUid,data){
+  const classes=data.classes||[];
+  for(const student of (data.students||[])){
+    if(!student.authUid) continue;
+    const cls=classes.find(item=>String(item.id)===String(student.classId));
+    await setDoc(doc(store,"studentAccounts",String(student.authUid)),{
+      studentUid:String(student.authUid),
+      teacherUid,
+      studentId:String(student.id),
+      classId:String(student.classId),
+      className:String(cls?.name||student.className||""),
+      roll:String(student.roll),
+      name:String(student.name),
+      updatedAt:serverTimestamp()
+    },{merge:true});
+  }
+}
 let saveQueue=Promise.resolve();
 export async function saveTeacher(uid,data){
   saveQueue=saveQueue.catch(()=>{}).then(async()=>{ await Promise.all([
@@ -159,6 +176,8 @@ export async function saveTeacher(uid,data){
     for(const [date,records] of Object.entries(days||{}))
       attendance.push({id:String(classId)+"__"+String(date),classId,date,records:plain(records)});
   await syncGroup(uid,"attendance",attendance);
+  // Keep the student-facing profile current when a teacher edits a roster entry.
+  await syncStudentAccountMappings(uid,data);
   await syncPublic(uid,data);
   await Promise.all((data.students||[]).map(student=>syncStudentAttendance(student,data)));
   await syncStudentNotifications(uid,data);
@@ -243,6 +262,22 @@ export function watchStudentUpdates(mapping, callbacks={}){
   const uid=auth.currentUser?.uid;
   if(!uid) throw new Error("Student session is not active.");
   const unsubs=[];
+  const accountRef=doc(store,"studentAccounts",uid);
+  unsubs.push(onSnapshot(accountRef,snap=>{
+    if(snap.exists()) callbacks.onProfile?.(snap.data());
+  },err=>callbacks.onError?.(err)));
+  const classesQuery=query(collection(store,"publicClasses"),where("active","==",true));
+  unsubs.push(onSnapshot(classesQuery,async snap=>{
+    try{
+      const classes=snap.docs.map(d=>({id:d.id,...d.data()}));
+      const classDetails=await Promise.all(classes.map(async cls=>{
+        const daysSnap=await getDocs(collection(store,"publicClasses",cls.id,"attendance"));
+        const days=daysSnap.docs.map(d=>d.data()).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+        return {...cls,studentCount:cls.studentCount||0,sessions:days.length,days};
+      }));
+      callbacks.onClasses?.({classes,classDetails});
+    }catch(error){callbacks.onError?.(error)}
+  },err=>callbacks.onError?.(err)));
   const attendanceRef=collection(store,"studentAccounts",uid,"attendance");
   unsubs.push(onSnapshot(attendanceRef,snap=>{
     const attendance={[mapping.classId]:{}};
