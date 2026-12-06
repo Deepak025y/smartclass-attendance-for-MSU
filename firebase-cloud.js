@@ -1,0 +1,165 @@
+import { firebaseConfig } from "./firebase-config.js";
+import { initializeApp, deleteApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import {
+  getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword,
+  signOut, updateProfile
+} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import {
+  getFirestore, doc, getDoc, setDoc, deleteDoc, collection, getDocs,
+  writeBatch, query, where, serverTimestamp
+} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const store = getFirestore(app);
+const empty = () => ({classes:[],students:[],sessions:[],attendance:{},leaveApplications:[],notifications:[]});
+const ref = (uid, group) => collection(store, "teacherData", uid, group);
+const plain = x => JSON.parse(JSON.stringify(x));
+const norm = x => String(x ?? "").normalize("NFKC").trim().toLowerCase().replace(/\s+/g," ");
+async function digest(s) {
+  const bytes = new TextEncoder().encode(norm(s));
+  const hash = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(hash)].map(x=>x.toString(16).padStart(2,"0")).join("");
+}
+async function studentAlias(className, roll) {
+  return (await digest(norm(className)+"|"+norm(roll)))+"@students.msu.edu";
+}
+async function syncGroup(uid, group, items, key="id") {
+  const col = ref(uid, group), old = await getDocs(col);
+  const keep = new Set(items.map(x=>String(x[key])));
+  let batch = writeBatch(store), count = 0;
+  for (const d of old.docs) if (!keep.has(d.id)) {
+    batch.delete(d.ref); count++;
+    if (count===450) { await batch.commit(); batch=writeBatch(store); count=0; }
+  }
+  for (const item of items) {
+    const value = {...plain(item)};
+    if (group==="students") delete value.portalPassword;
+    batch.set(doc(col,String(item[key])), value); count++;
+    if (count===450) { await batch.commit(); batch=writeBatch(store); count=0; }
+  }
+  if(count) await batch.commit();
+}
+async function syncPublic(uid, data) {
+  const current = await getDocs(collection(store,"publicClasses"));
+  const active = new Set(data.classes.map(c=>String(c.id)));
+  let batch=writeBatch(store), n=0;
+  for(const d of current.docs) if(d.data().teacherUid===uid && !active.has(d.id)){
+    batch.set(d.ref,{active:false,teacherUid:uid,updatedAt:serverTimestamp()},{merge:true}); n++;
+  }
+  for(const c of data.classes){
+    batch.set(doc(store,"publicClasses",String(c.id)),{
+      classId:String(c.id),name:c.name,teacherUid:uid,active:true,updatedAt:serverTimestamp()
+    },{merge:true}); n++;
+    const roster=data.students.filter(s=>s.classId===c.id);
+    const oldStudents=await getDocs(collection(store,"publicClasses",String(c.id),"students"));
+    const keep=new Set(roster.map(s=>String(s.id)));
+    for(const d of oldStudents.docs) if(!keep.has(d.id)){batch.delete(d.ref);n++;}
+    for(const s of roster){
+      batch.set(doc(store,"publicClasses",String(c.id),"students",String(s.id)),{
+        studentId:String(s.id),name:s.name,roll:String(s.roll),classId:String(c.id)
+      }); n++;
+    }
+    const sessions=Object.entries(data.attendance?.[c.id]||{});
+    const oldAttendance=await getDocs(collection(store,"publicClasses",String(c.id),"attendance"));
+    const keepDates=new Set(sessions.map(([date])=>String(date)));
+    for(const d of oldAttendance.docs) if(!keepDates.has(d.id)){batch.delete(d.ref);n++;}
+    for(const [date,records] of sessions){
+      batch.set(doc(store,"publicClasses",String(c.id),"attendance",String(date)),{
+        date:String(date),records:plain(records),updatedAt:serverTimestamp()
+      }); n++;
+    }
+    if(n>=400){await batch.commit();batch=writeBatch(store);n=0;}
+  }
+  if(n) await batch.commit();
+}
+export async function registerTeacher(name,email,password){
+  const cred=await createUserWithEmailAndPassword(auth,email.trim().toLowerCase(),password);
+  await updateProfile(cred.user,{displayName:name.trim()});
+  return cred.user;
+}
+export async function loginTeacher(email,password){
+  const cred=await signInWithEmailAndPassword(auth,email.trim().toLowerCase(),password);
+  const profile=await getDoc(doc(store,"teacherProfiles",cred.user.uid));
+  if(!profile.exists() || profile.data().role!=="teacher" || profile.data().active!==true){
+    await signOut(auth);
+    throw new Error("Your teacher account is created, but it has not been activated by the university administrator yet. Ask the administrator to add your Firebase Auth UID to teacherProfiles.");
+  }
+  return cred.user;
+}
+export async function logout(){ await signOut(auth); }
+export async function loadTeacher(uid){
+  const profile=await getDoc(doc(store,"teacherProfiles",uid));
+  if(!profile.exists() || profile.data().role!=="teacher" || profile.data().active!==true) throw new Error("Teacher access is not active.");
+  const groups=["classes","students","sessions","leaveApplications","notifications"];
+  const vals=await Promise.all(groups.map(g=>getDocs(ref(uid,g))));
+  const out=empty();
+  groups.forEach((g,i)=>out[g]=vals[i].docs.map(d=>({id:d.id,...d.data()})));
+  const att=await getDocs(ref(uid,"attendance"));
+  for(const d of att.docs){const v=d.data();out.attendance[v.classId] ||= {};out.attendance[v.classId][v.date]=v.records||{};}
+  return out;
+}
+export async function saveTeacher(uid,data){
+  await Promise.all([
+    syncGroup(uid,"classes",data.classes||[]),
+    syncGroup(uid,"students",data.students||[]),
+    syncGroup(uid,"sessions",data.sessions||[]),
+    syncGroup(uid,"leaveApplications",data.leaveApplications||[]),
+    syncGroup(uid,"notifications",data.notifications||[])
+  ]);
+  const attendance=[];
+  for(const [classId,days] of Object.entries(data.attendance||{}))
+    for(const [date,records] of Object.entries(days||{}))
+      attendance.push({id:String(classId)+"__"+String(date),classId,date,records:plain(records)});
+  await syncGroup(uid,"attendance",attendance);
+  await syncPublic(uid,data);
+}
+export async function createStudentAccount({className,roll,password,student,teacherUid}){
+  const email=await studentAlias(className,roll);
+  const secondary=initializeApp(firebaseConfig,"student-create-"+Date.now());
+  const secondaryAuth=getAuth(secondary);
+  try{
+    const cred=await createUserWithEmailAndPassword(secondaryAuth,email,password);
+    await setDoc(doc(store,"studentAccounts",cred.user.uid),{
+      studentUid:cred.user.uid,teacherUid,classId:student.classId,studentId:student.id,
+      className:String(className),roll:String(roll),name:String(student.name),aliasVersion:1,
+      createdAt:serverTimestamp()
+    });
+    return cred.user.uid;
+  } finally {
+    await signOut(secondaryAuth).catch(()=>{});
+    await deleteApp(secondary).catch(()=>{});
+  }
+}
+export async function loginStudent(className,roll,password){
+  const email=await studentAlias(className,roll);
+  const cred=await signInWithEmailAndPassword(auth,email,password);
+  const snap=await getDoc(doc(store,"studentAccounts",cred.user.uid));
+  if(!snap.exists()){await signOut(auth);throw new Error("Student account mapping was not found. Ask your teacher to check your registration.");}
+  const mapping=snap.data();
+  if(norm(mapping.className)!==norm(className)||norm(mapping.roll)!==norm(roll)){
+    await signOut(auth);throw new Error("Class or roll number does not match this student account.");
+  }
+  return {user:cred.user,mapping};
+}
+export async function loadStudentData(mapping){
+  const classesSnap=await getDocs(query(collection(store,"publicClasses"),where("active","==",true)));
+  const classes=classesSnap.docs.map(d=>({id:d.id,...d.data()}));
+  const attendanceSnap=await getDocs(collection(store,"publicClasses",mapping.classId,"attendance"));
+  const attendance={}; attendance[mapping.classId]={};
+  attendanceSnap.forEach(d=>attendance[mapping.classId][d.id]=d.data().records||{});
+  const rosterSnap=await getDocs(collection(store,"publicClasses",mapping.classId,"students"));
+  const students=rosterSnap.docs.map(d=>({id:d.id,...d.data()}));
+  return {classes,students,attendance};
+}
+export async function submitStudentLeave(mapping,leave){
+  const id=crypto.randomUUID();
+  await setDoc(doc(store,"publicClasses",mapping.classId,"leaveApplications",id),{
+    ...plain(leave),studentUid:auth.currentUser.uid,studentId:mapping.studentId,
+    classId:mapping.classId,status:"Pending",submittedAt:serverTimestamp()
+  });
+  return id;
+}
+export function currentUser(){return auth.currentUser;}
+window.msuFirebase={registerTeacher,loginTeacher,logout,loadTeacher,saveTeacher,createStudentAccount,loginStudent,loadStudentData,submitStudentLeave,currentUser};
+window.msuFirebaseReady=true;
