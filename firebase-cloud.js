@@ -2,7 +2,7 @@ import { firebaseConfig } from "./firebase-config.js";
 import { initializeApp, deleteApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {
   getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword,
-  signOut, updateProfile
+  signOut, updateProfile, deleteUser
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {
   getFirestore, doc, getDoc, setDoc, deleteDoc, collection, getDocs,
@@ -104,7 +104,7 @@ export async function logout(){ await signOut(auth); }
 export async function loadTeacher(uid){
   const profile=await getDoc(doc(store,"teacherProfiles",uid));
   if(!profile.exists() || profile.data().role!=="teacher" || profile.data().active!==true) throw new Error("Teacher access is not active.");
-  const groups=["classes","students","sessions","leaveApplications","notifications"];
+  const groups=["classes","students","sessions","notifications"];
   const vals=await Promise.all(groups.map(g=>getDocs(ref(uid,g))));
   const out=empty();
   groups.forEach((g,i)=>out[g]=vals[i].docs.map(d=>({id:d.id,...d.data()})));
@@ -123,7 +123,6 @@ export async function saveTeacher(uid,data){
     syncGroup(uid,"classes",data.classes||[]),
     syncGroup(uid,"students",data.students||[]),
     syncGroup(uid,"sessions",data.sessions||[]),
-    syncGroup(uid,"leaveApplications",data.leaveApplications||[]),
     syncGroup(uid,"notifications",data.notifications||[])
   ]);
   const attendance=[];
@@ -142,12 +141,17 @@ export async function createStudentAccount({className,roll,password,student,teac
   const secondaryAuth=getAuth(secondary);
   try{
     const cred=await createUserWithEmailAndPassword(secondaryAuth,email,password);
-    await setDoc(doc(store,"studentAccounts",cred.user.uid),{
-      studentUid:cred.user.uid,teacherUid,classId:student.classId,studentId:student.id,
-      className:String(className),roll:String(roll),name:String(student.name),aliasVersion:1,
-      createdAt:serverTimestamp()
-    });
-    return cred.user.uid;
+    try{
+      await setDoc(doc(store,"studentAccounts",cred.user.uid),{
+        studentUid:cred.user.uid,teacherUid,classId:student.classId,studentId:student.id,
+        className:String(className),roll:String(roll),name:String(student.name),aliasVersion:1,
+        createdAt:serverTimestamp()
+      });
+      return cred.user.uid;
+    }catch(error){
+      await deleteUser(cred.user).catch(()=>{});
+      throw error;
+    }
   } finally {
     await signOut(secondaryAuth).catch(()=>{});
     await deleteApp(secondary).catch(()=>{});
