@@ -294,36 +294,65 @@ $('studentForm').onsubmit=async e=>{
 };
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-tab]').forEach(x=>x.className=x===b?'':'secondary');['manage','take','reports','analytics','leave'].forEach(t=>$(t).classList.toggle('hidden',t!==b.dataset.tab));if(b.dataset.tab==='reports')renderReports();if(b.dataset.tab==='analytics')renderAnalytics();if(b.dataset.tab==='leave')renderLeaveInbox()});
 
-async function listCameras(){
+async function listCameras(requestAccess=false){
  const sel=$('cameraDevice'),previous=sel.value;
- if(!navigator.mediaDevices?.enumerateDevices){notice('Camera selection is not supported in this browser.','warn');return}
+ if(!navigator.mediaDevices?.enumerateDevices||!navigator.mediaDevices?.getUserMedia){
+  $('camMsg').textContent='Camera access is unavailable in this browser. Open the HTTPS site in an updated Chrome browser.';
+  notice('This browser does not support webcam access.','warn');return;
+ }
+ let permissionError=null;
+ // Camera labels and IDs may be hidden until the browser has been granted camera access.
+ if(requestAccess){
+  $('camMsg').textContent='Requesting camera permission so Camo and other virtual cameras can be detected…';
+  let permissionStream=null;
+  try{
+   permissionStream=await navigator.mediaDevices.getUserMedia({audio:false,video:true});
+  }catch(error){permissionError=error}
+  finally{if(permissionStream)permissionStream.getTracks().forEach(track=>track.stop())}
+ }
  try{
   const devices=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
-  sel.innerHTML='<option value="">Default camera</option>'+devices.map((d,i)=>`<option value="${esc(d.deviceId)}">${esc(d.label||`Camera ${i+1}`)}</option>`).join('');
+  sel.innerHTML='<option value="">Automatic camera selection</option>'+devices.map((d,i)=>`<option value="${esc(d.deviceId)}">${esc(d.label||`Camera ${i+1} (label hidden until permission)`)}</option>`).join('');
   if(previous&&[...sel.options].some(o=>o.value===previous))sel.value=previous;
-  $('camMsg').textContent=devices.length?`${devices.length} camera(s) found. Choose the webcam installed at the classroom door.`:'No camera detected yet. Connect the webcam and try Find cameras.';
- }catch(e){notice('Could not list cameras. Check browser permissions and reconnect the webcam.','warn')}
+  if(devices.length){
+   $('camMsg').textContent=`${devices.length} camera device(s) detected. Select Camo Camera if it appears, then click Connect webcam.`;
+   if(permissionError&&requestAccess)$('camMsg').textContent+=' Camera permission still needs attention: '+(permissionError.message||permissionError.name)+'.';
+  }else{
+   const detail=permissionError?(permissionError.name==='NotAllowedError'?' Camera permission was blocked. Allow camera access for this site in Chrome.':permissionError.name==='NotFoundError'?' Windows/Chrome did not expose any camera device. Check that Camo Studio is open and its virtual camera is installed.':' '+(permissionError.message||permissionError.name)):'';
+   $('camMsg').textContent='No video-input device is visible to Chrome yet.'+detail+' Keep Camo Studio open, then retry Find cameras.';
+  }
+ }catch(error){
+  $('camMsg').textContent='Could not enumerate cameras: '+(error.message||error.name)+'. Check Chrome camera permissions.';
+  notice($('camMsg').textContent,'warn');
+ }
 }
-if(navigator.mediaDevices?.addEventListener)navigator.mediaDevices.addEventListener('devicechange',()=>{listCameras();$('camMsg').textContent='Camera devices changed. Check the selected webcam before starting attendance.'});
-$('cameraDevice').addEventListener('change',()=>{$('camMsg').textContent=$('cameraDevice').selectedOptions[0]?.textContent+' selected. Connect the webcam to preview it.'});
-$('refreshCameras').onclick=listCameras;
+if(navigator.mediaDevices?.addEventListener)navigator.mediaDevices.addEventListener('devicechange',()=>{listCameras(false);$('camMsg').textContent='Camera devices changed. Refresh the camera list if Camo was just started.'});
+$('cameraDevice').addEventListener('change',()=>{$('camMsg').textContent=$('cameraDevice').selectedOptions[0]?.textContent+' selected. Click Connect webcam to preview it.'});
+$('refreshCameras').onclick=()=>listCameras(true);
 async function startCamera(){
  if(!navigator.mediaDevices?.getUserMedia){notice('This browser does not provide camera access. Try an updated Chrome browser.','warn');return}
  if(!window.isSecureContext){notice('Camera access requires HTTPS or localhost. Open this app from a secure connection.','warn');$('camMsg').textContent='Secure connection required.';return}
  try{
   offCamera();
   const chosen=$('cameraDevice').value;
-  const constraints={audio:false,video:chosen?{deviceId:{exact:chosen},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:24,max:30}}:{width:{ideal:1280},height:{ideal:720},frameRate:{ideal:24,max:30}}};
-  stream=await navigator.mediaDevices.getUserMedia(constraints);
+  const preferred={audio:false,video:chosen?{deviceId:{ideal:chosen},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:24,max:30}}:{width:{ideal:1280},height:{ideal:720},frameRate:{ideal:24,max:30}}};
+  try{
+   stream=await navigator.mediaDevices.getUserMedia(preferred);
+  }catch(firstError){
+   // A stale virtual-camera ID or an unsupported resolution should not prevent
+   // Chrome from trying the system's default available camera.
+   if(firstError.name==='NotAllowedError'||firstError.name==='SecurityError')throw firstError;
+   stream=await navigator.mediaDevices.getUserMedia({audio:false,video:true});
+  }
   const v=$('video');v.srcObject=stream;
   await new Promise((resolve,reject)=>{if(v.readyState>=1)return resolve();v.onloadedmetadata=resolve;v.onerror=()=>reject(new Error('Video stream could not be displayed.'))});
   await v.play();
   $('startBtn').disabled=!ready;
-  $('camMsg').textContent='Camera connected. Select a class to begin.';
-  fitOverlay();await listCameras();
+  $('camMsg').textContent='Camera connected successfully. Select a class to begin attendance.';
+  fitOverlay();await listCameras(false);
  }catch(e){
   offCamera();
-  const message=e.name==='NotAllowedError'?'Camera permission was denied. Allow camera access in browser settings.':e.name==='NotFoundError'?'No camera was found. Connect a webcam and try again.':e.name==='OverconstrainedError'?'The selected camera is unavailable. Choose another camera.':'Camera could not start. Check the connection and permission, then retry.';
+  let message=e.name==='NotAllowedError'||e.name==='SecurityError'?'Chrome camera permission was denied. Open the lock/site-settings icon beside the address bar, set Camera to Allow, and reload.':e.name==='NotFoundError'?'Chrome cannot see any webcam device. Keep Camo Studio open, verify Camo Camera is installed in Windows, then click Find cameras.':e.name==='NotReadableError'?'Camo Camera is busy or unavailable. Close Google Meet, Camera, Zoom and other apps using it, then retry.':e.name==='OverconstrainedError'?'The selected camera mode is unsupported. Choose Automatic camera selection and retry.':'Camera could not start: '+(e.message||e.name)+'. Check Camo Studio and Chrome camera permissions.';
   notice(message,'warn');$('camMsg').textContent=message;
  }
 }
