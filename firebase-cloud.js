@@ -2,11 +2,11 @@ import { firebaseConfig } from "./firebase-config.js";
 import { initializeApp, deleteApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {
   getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword,
-  signOut, updateProfile, deleteUser
+  signOut, updateProfile, deleteUser, onAuthStateChanged
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {
   getFirestore, doc, getDoc, setDoc, deleteDoc, collection, getDocs,
-  writeBatch, query, where, serverTimestamp
+  writeBatch, query, where, serverTimestamp, onSnapshot
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 const app = initializeApp(firebaseConfig);
@@ -226,6 +226,37 @@ export async function submitStudentLeave(mapping,leave){
     classId:mapping.classId,status:"Pending",submittedAt:serverTimestamp()
   });
   return id;
+}
+
+export function onStudentAuthStateChanged(callback){
+  return onAuthStateChanged(auth,callback);
+}
+export async function restoreStudentSession(user){
+  if(!user) return null;
+  const snap=await getDoc(doc(store,"studentAccounts",user.uid));
+  if(!snap.exists()) return null;
+  const mapping=snap.data();
+  return {user,mapping};
+}
+export function watchStudentUpdates(mapping, callbacks={}){
+  const uid=auth.currentUser?.uid;
+  if(!uid) throw new Error("Student session is not active.");
+  const unsubs=[];
+  const attendanceRef=collection(store,"studentAccounts",uid,"attendance");
+  unsubs.push(onSnapshot(attendanceRef,snap=>{
+    const attendance={[mapping.classId]:{}};
+    snap.forEach(d=>{const v=d.data();attendance[mapping.classId][v.date]={[String(mapping.roll)]:v.status};});
+    callbacks.onAttendance?.(attendance);
+  },err=>callbacks.onError?.(err)));
+  const notificationRef=collection(store,"studentAccounts",uid,"notifications");
+  unsubs.push(onSnapshot(notificationRef,snap=>{
+    callbacks.onNotifications?.(snap.docs.map(d=>({id:d.id,...d.data()})));
+  },err=>callbacks.onError?.(err)));
+  const leaveRef=query(collection(store,"publicClasses",String(mapping.classId),"leaveApplications"),where("studentUid","==",uid));
+  unsubs.push(onSnapshot(leaveRef,snap=>{
+    callbacks.onLeaveApplications?.(snap.docs.map(d=>({id:d.id,...d.data()})));
+  },err=>callbacks.onError?.(err)));
+  return ()=>unsubs.forEach(unsub=>unsub());
 }
 export function currentUser(){return auth.currentUser;}
 window.msuFirebase={registerTeacher,loginTeacher,logout,loadTeacher,saveTeacher,createStudentAccount,loginStudent,loadStudentData,submitStudentLeave,updateLeave,currentUser};
