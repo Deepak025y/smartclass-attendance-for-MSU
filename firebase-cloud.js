@@ -104,8 +104,9 @@ export async function loadTeacher(uid){
   for(const d of att.docs){const v=d.data();out.attendance[v.classId] ||= {};out.attendance[v.classId][v.date]=v.records||{};}
   return out;
 }
+let saveQueue=Promise.resolve();
 export async function saveTeacher(uid,data){
-  await Promise.all([
+  saveQueue=saveQueue.catch(()=>{}).then(async()=>{ await Promise.all([
     syncGroup(uid,"classes",data.classes||[]),
     syncGroup(uid,"students",data.students||[]),
     syncGroup(uid,"sessions",data.sessions||[]),
@@ -118,6 +119,8 @@ export async function saveTeacher(uid,data){
       attendance.push({id:String(classId)+"__"+String(date),classId,date,records:plain(records)});
   await syncGroup(uid,"attendance",attendance);
   await syncPublic(uid,data);
+  });
+  return saveQueue;
 }
 export async function createStudentAccount({className,roll,password,student,teacherUid}){
   const email=await studentAlias(className,roll);
