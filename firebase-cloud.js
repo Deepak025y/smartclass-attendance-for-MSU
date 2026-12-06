@@ -13,7 +13,7 @@ import {
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const store = getFirestore(app);
-const WEB_PUSH_VAPID_KEY = "PASTE_FIREBASE_WEB_PUSH_CERTIFICATE_KEY_HERE";
+const WEB_PUSH_VAPID_KEY = "BOy-Y6NFadp6hd1l3UqxN1l5E6_T2tYe67APQ6rNsZkGv1fwFoPM708QIRqoy15Alsv7mNz1-z1_ROx30URoJ6g";
 const empty = () => ({classes:[],students:[],sessions:[],attendance:{},leaveApplications:[],notifications:[]});
 const ref = (uid, group) => collection(store, "teacherData", uid, group);
 const plain = x => JSON.parse(JSON.stringify(x));
