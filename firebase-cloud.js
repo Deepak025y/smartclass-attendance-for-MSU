@@ -6,8 +6,9 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {
   getFirestore, doc, getDoc, setDoc, deleteDoc, collection, getDocs,
-  writeBatch, query, where, serverTimestamp, onSnapshot
+  writeBatch, query, where, serverTimestamp, onSnapshot, updateDoc
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { getStorage, ref as storageRef, uploadBytes, getBlob, deleteObject } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -15,6 +16,9 @@ const auth = getAuth(app);
 const studentApp = initializeApp(firebaseConfig,"msu-student-portal");
 const studentAuth = getAuth(studentApp);
 const store = getFirestore(app);
+const studentStore = getFirestore(studentApp);
+const storage = getStorage(app);
+const studentStorage = getStorage(studentApp);
 const WEB_PUSH_VAPID_KEY = "BOy-Y6NFadp6hd1l3UqxN1l5E6_T2tYe67APQ6rNsZkGv1fwFoPM708QIRqoy15Alsv7mNz1-z1_ROx30URoJ6g";
 const empty = () => ({classes:[],students:[],sessions:[],attendance:{},leaveApplications:[],notifications:[]});
 const ref = (uid, group) => collection(store, "teacherData", uid, group);
@@ -75,7 +79,7 @@ async function syncStudentNotifications(uid,data){
     if(!student.authUid) continue;
     const col=collection(store,"studentAccounts",String(student.authUid),"notifications");
     const old=await getDocs(col), items=(data.notifications||[]).filter(n=>String(n.studentId)===String(student.id));
-    const keep=new Set(items.map(n=>String(n.id)));
+    const keep=new Set([...items.map(n=>String(n.id)),...old.docs.filter(d=>d.data().type==="enrollment").map(d=>d.id)]);
     let batch=writeBatch(store),count=0;
     for(const d of old.docs) if(!keep.has(d.id)){batch.delete(d.ref);count++;}
     for(const item of items){batch.set(doc(col,String(item.id)),plain(item));count++;}
@@ -107,7 +111,7 @@ async function syncPublic(uid, data) {
     const roster=data.students.filter(s=>s.classId===c.id);
     const sessions=Object.entries(data.attendance?.[c.id]||{});
     batch.set(doc(store,"publicClasses",String(c.id)),{
-      classId:String(c.id),name:c.name,teacherUid:uid,active:true,
+      classId:String(c.id),name:c.name,teacherUid:uid,enrollmentCode:String(c.enrollmentCode||""),active:true,
       studentCount:roster.length,sessionCount:sessions.length,updatedAt:serverTimestamp()
     },{merge:true}); n++;
     const oldStudents=await getDocs(collection(store,"publicClasses",String(c.id),"students"));
@@ -247,7 +251,7 @@ export async function saveTeacher(uid,data){
       for(const [date,records] of Object.entries(days||{}))
         attendance.push({id:String(classId)+"__"+String(date),classId,date,records:plain(records)});
     await saveStep("teacher attendance records",()=>syncGroup(uid,"attendance",attendance));
-    await saveStep("student account profiles",()=>syncStudentAccountMappings(uid,data));
+    await syncStudentAccountMappings(uid,data);
     await saveStep("public class records",()=>syncPublic(uid,data));
     await saveStep("student attendance mirrors",()=>Promise.all((data.students||[]).map(student=>syncStudentAttendance(student,data))));
     await saveStep("student notification mirrors",()=>syncStudentNotifications(uid,data));
@@ -279,9 +283,10 @@ export async function createStudentAccount({className,roll,password,student,teac
 export async function loginStudent(className,roll,password){
   const email=await studentAlias(className,roll);
   const cred=await signInWithEmailAndPassword(studentAuth,email,password);
-  const snap=await getDoc(doc(store,"studentAccounts",cred.user.uid));
+  const snap=await getDoc(doc(studentStore,"studentAccounts",cred.user.uid));
   if(!snap.exists()){await signOut(studentAuth);throw new Error("Student account mapping was not found. Ask your teacher to check your registration.");}
   const mapping=snap.data();
+  if(mapping.enrollmentStatus==="rejected"){await signOut(studentAuth);throw new Error("Your enrollment request was rejected. Please contact your teacher.");}
   if(norm(mapping.className)!==norm(className)||norm(mapping.roll)!==norm(roll)){
     await signOut(studentAuth);throw new Error("Class or roll number does not match this student account.");
   }
@@ -292,19 +297,19 @@ export async function loadStudentData(mapping){
   if(!user) throw new Error("Your student session has expired. Please log in again.");
   if(!mapping?.classId || mapping.roll==null) throw new Error("Student profile is incomplete. Ask your teacher to check your account.");
   if(mapping.studentUid && mapping.studentUid!==user.uid) throw new Error("This student profile does not belong to the signed-in account.");
-  const classesSnap=await getDocs(query(collection(store,"publicClasses"),where("active","==",true)));
+  const classesSnap=await getDocs(query(collection(studentStore,"publicClasses"),where("active","==",true)));
   const classes=classesSnap.docs.map(d=>({id:d.id,...d.data()}));
   // Load class summaries and the student's private records concurrently so a
   // large class directory does not leave the portal waiting on sequential reads.
   const classDetails=await Promise.all(classes.map(async cls=>{
-    const attendanceSnap=await getDocs(collection(store,"publicClasses",cls.id,"attendance"));
+    const attendanceSnap=await getDocs(collection(studentStore,"publicClasses",cls.id,"attendance"));
     const days=attendanceSnap.docs.map(d=>d.data()).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
     return {...cls,studentCount:cls.studentCount||0,sessions:days.length,days};
   }));
   const [ownSnap,notificationSnap,leaveSnap]=await Promise.all([
-    getDocs(collection(store,"studentAccounts",user.uid,"attendance")),
-    getDocs(collection(store,"studentAccounts",user.uid,"notifications")),
-    getDocs(query(collection(store,"publicClasses",mapping.classId,"leaveApplications"),where("studentUid","==",user.uid)))
+    getDocs(collection(studentStore,"studentAccounts",user.uid,"attendance")),
+    getDocs(collection(studentStore,"studentAccounts",user.uid,"notifications")),
+    getDocs(query(collection(studentStore,"publicClasses",mapping.classId,"leaveApplications"),where("studentUid","==",user.uid)))
   ]);
   const attendance={}; attendance[mapping.classId]={};
   ownSnap.forEach(d=>{const v=d.data();if(v.date)attendance[mapping.classId][v.date]={[String(mapping.roll)]:v.status};});
@@ -321,7 +326,7 @@ export async function submitStudentLeave(mapping,leave){
   if(!mapping?.classId || !mapping?.studentId) throw new Error("Student profile is incomplete. Please log in again.");
   if(!leave?.from || !leave?.to || leave.to<leave.from || !String(leave.reason||"").trim()) throw new Error("Enter valid leave dates and a reason.");
   const id=crypto.randomUUID();
-  await setDoc(doc(store,"publicClasses",mapping.classId,"leaveApplications",id),{
+  await setDoc(doc(studentStore,"publicClasses",mapping.classId,"leaveApplications",id),{
     ...plain(leave),studentUid:studentAuth.currentUser.uid,studentId:mapping.studentId,
     classId:mapping.classId,status:"Pending",submittedAt:serverTimestamp()
   });
@@ -333,7 +338,7 @@ export function onStudentAuthStateChanged(callback){
 }
 export async function restoreStudentSession(user){
   if(!user) return null;
-  const snap=await getDoc(doc(store,"studentAccounts",user.uid));
+  const snap=await getDoc(doc(studentStore,"studentAccounts",user.uid));
   if(!snap.exists()) return null;
   const mapping=snap.data();
   if(mapping.studentUid && mapping.studentUid!==user.uid) throw new Error("Student account mapping does not match this login.");
@@ -344,39 +349,119 @@ export function watchStudentUpdates(mapping, callbacks={}){
   const uid=studentAuth.currentUser?.uid;
   if(!uid) throw new Error("Student session is not active.");
   const unsubs=[];
-  const accountRef=doc(store,"studentAccounts",uid);
+  const accountRef=doc(studentStore,"studentAccounts",uid);
   unsubs.push(onSnapshot(accountRef,snap=>{
     if(snap.exists()) callbacks.onProfile?.(snap.data());
   },err=>callbacks.onError?.(err)));
-  const classesQuery=query(collection(store,"publicClasses"),where("active","==",true));
+  const classesQuery=query(collection(studentStore,"publicClasses"),where("active","==",true));
   unsubs.push(onSnapshot(classesQuery,async snap=>{
     try{
       const classes=snap.docs.map(d=>({id:d.id,...d.data()}));
       const classDetails=await Promise.all(classes.map(async cls=>{
-        const daysSnap=await getDocs(collection(store,"publicClasses",cls.id,"attendance"));
+        const daysSnap=await getDocs(collection(studentStore,"publicClasses",cls.id,"attendance"));
         const days=daysSnap.docs.map(d=>d.data()).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
         return {...cls,studentCount:cls.studentCount||0,sessions:days.length,days};
       }));
       callbacks.onClasses?.({classes,classDetails});
     }catch(error){callbacks.onError?.(error)}
   },err=>callbacks.onError?.(err)));
-  const attendanceRef=collection(store,"studentAccounts",uid,"attendance");
+  const attendanceRef=collection(studentStore,"studentAccounts",uid,"attendance");
   unsubs.push(onSnapshot(attendanceRef,snap=>{
     const attendance={[mapping.classId]:{}};
     snap.forEach(d=>{const v=d.data();attendance[mapping.classId][v.date]={[String(mapping.roll)]:v.status};});
     callbacks.onAttendance?.(attendance);
   },err=>callbacks.onError?.(err)));
-  const notificationRef=collection(store,"studentAccounts",uid,"notifications");
+  const notificationRef=collection(studentStore,"studentAccounts",uid,"notifications");
   unsubs.push(onSnapshot(notificationRef,snap=>{
     callbacks.onNotifications?.(snap.docs.map(d=>({id:d.id,...d.data()})));
   },err=>callbacks.onError?.(err)));
-  const leaveRef=query(collection(store,"publicClasses",String(mapping.classId),"leaveApplications"),where("studentUid","==",uid));
+  const leaveRef=query(collection(studentStore,"publicClasses",String(mapping.classId),"leaveApplications"),where("studentUid","==",uid));
   unsubs.push(onSnapshot(leaveRef,snap=>{
     callbacks.onLeaveApplications?.(snap.docs.map(d=>({id:d.id,...d.data()})));
   },err=>callbacks.onError?.(err)));
   return ()=>unsubs.forEach(unsub=>unsub());
 }
 
+
+export async function listEnrollmentClasses(){
+  const snap=await getDocs(query(collection(studentStore,"publicClasses"),where("active","==",true)));
+  return snap.docs.map(d=>({id:d.id,...d.data()}));
+}
+export async function createEnrollmentRequest({classId,className,teacherUid,name,roll,email,password,photoFile}){
+  if(!classId||!className||!teacherUid||!name?.trim()||!roll?.trim()||!email?.trim()||!password||!photoFile) throw new Error("Complete every field and select a reference photograph.");
+  if(!/^image\/(jpeg|png|webp)$/i.test(photoFile.type)) throw new Error("Use a JPG, PNG or WEBP photograph.");
+  if(photoFile.size>5*1024*1024) throw new Error("The photograph must be 5 MB or smaller.");
+  const alias=await studentAlias(className,roll);
+  const cred=await createUserWithEmailAndPassword(studentAuth,alias,password);
+  const requestId=crypto.randomUUID();
+  const path="enrollmentPhotos/"+cred.user.uid+"/"+requestId;
+  try{
+    await uploadBytes(storageRef(studentStorage,path),photoFile,{contentType:photoFile.type});
+    await setDoc(doc(studentStore,"enrollmentRequests",requestId),{
+      requestId,studentUid:cred.user.uid,classId:String(classId),className:String(className),
+      teacherUid:String(teacherUid),name:String(name).trim(),roll:String(roll).trim(),
+      contactEmail:String(email).trim().toLowerCase(),photoPath:path,status:"pending",
+      requestedAt:serverTimestamp()
+    });
+    return {requestId,uid:cred.user.uid};
+  }catch(error){
+    await deleteObject(storageRef(studentStorage,path)).catch(()=>{});
+    await deleteUser(cred.user).catch(()=>{});
+    throw error;
+  }
+}
+export async function listTeacherEnrollmentRequests(teacherUid){
+  await requireTeacherSession(teacherUid);
+  const snap=await getDocs(query(collection(store,"enrollmentRequests"),where("teacherUid","==",teacherUid)));
+  return snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.requestedAt?.toMillis?.()||0)-(a.requestedAt?.toMillis?.()||0));
+}
+export async function watchTeacherEnrollmentRequests(teacherUid,callback,onError=()=>{}){
+  await requireTeacherSession(teacherUid);
+  return onSnapshot(query(collection(store,"enrollmentRequests"),where("teacherUid","==",teacherUid)),snap=>{
+    callback(snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.requestedAt?.toMillis?.()||0)-(a.requestedAt?.toMillis?.()||0)));
+  },onError);
+}
+export async function getEnrollmentPhoto(photoPath){
+  if(!auth.currentUser) throw new Error("Teacher session is not active.");
+  return getBlob(storageRef(storage,photoPath));
+}
+export async function reviewEnrollmentRequest({teacherUid,requestId,status,student}){
+  await requireTeacherSession(teacherUid);
+  if(!["approved","rejected"].includes(status)) throw new Error("Invalid enrollment decision.");
+  const requestRef=doc(store,"enrollmentRequests",requestId),snap=await getDoc(requestRef);
+  if(!snap.exists()) throw new Error("Enrollment request no longer exists.");
+  const request=snap.data();
+  if(request.teacherUid!==teacherUid) throw new Error("You do not own this enrollment request.");
+  if(request.status!=="pending") throw new Error("This enrollment request has already been reviewed.");
+  const batch=writeBatch(store),notificationId=crypto.randomUUID();
+  const accountRef=doc(store,"studentAccounts",request.studentUid);
+  if(status==="approved"){
+    if(!student?.id||!Array.isArray(student.descriptors)||!student.descriptors.length) throw new Error("A valid face reference must be processed before approval.");
+    if(String(student.classId)!==String(request.classId)||String(student.roll)!==String(request.roll)||String(student.authUid)!==String(request.studentUid)) throw new Error("Student details do not match the request.");
+    const profileRef=doc(store,"teacherData",teacherUid,"students",String(student.id));
+    const classRef=doc(store,"publicClasses",request.classId);
+    const classSnap=await getDoc(classRef);
+    if(!classSnap.exists()||classSnap.data().teacherUid!==teacherUid||classSnap.data().active!==true) throw new Error("The class is no longer active or is not owned by this teacher.");
+    const existing=await getDocs(collection(store,"teacherData",teacherUid,"students"));
+    if(existing.docs.some(d=>String(d.data().classId)===String(request.classId)&&norm(d.data().roll)===norm(request.roll))) throw new Error("This roll number is already registered in this class.");
+    batch.set(profileRef,{...plain(student),descriptors:Object.fromEntries(student.descriptors.map((sample,index)=>[String(index),sample])),authUid:request.studentUid});
+    batch.set(classRef,{studentCount:(Number(classSnap.data().studentCount)||0)+1,updatedAt:serverTimestamp()},{merge:true});
+  }
+  batch.set(accountRef,{
+    studentUid:request.studentUid,teacherUid,classId:String(request.classId),
+    ...(status==="approved"?{studentId:String(student.id)}:{}),
+    className:String(request.className),roll:String(request.roll),name:String(request.name),
+    enrollmentStatus:status,updatedAt:serverTimestamp()
+  });
+  batch.update(requestRef,{status,reviewedAt:serverTimestamp(),reviewedBy:teacherUid});
+  batch.set(doc(store,"studentAccounts",request.studentUid,"notifications",notificationId),{
+    id:notificationId,message:status==="approved"?"Your enrollment in "+request.className+" has been approved. You can now sign in.":"Your enrollment request for "+request.className+" was not approved.",
+    type:"enrollment",status,createdAt:serverTimestamp(),date:new Date().toISOString().slice(0,10)
+  });
+  await batch.commit();
+  if(request.photoPath) await deleteObject(storageRef(storage,request.photoPath)).catch(()=>{});
+  return true;
+}
 export async function enableStudentPush(){
   if(!studentAuth.currentUser) throw new Error("Sign in to your student account first.");
   if(!WEB_PUSH_VAPID_KEY || WEB_PUSH_VAPID_KEY.startsWith("PASTE_")) throw new Error("Firebase Web Push key has not been added yet. Generate a VAPID key in Firebase Console and add it to firebase-cloud.js.");
@@ -390,10 +475,10 @@ export async function enableStudentPush(){
   const messaging=getMessaging(studentApp);
   const token=await getToken(messaging,{vapidKey:WEB_PUSH_VAPID_KEY,serviceWorkerRegistration:registration});
   if(!token) throw new Error("Could not obtain a push token. Try again after allowing notifications.");
-  await setDoc(doc(store,"studentAccounts",studentAuth.currentUser.uid,"pushTokens",token),{token,createdAt:serverTimestamp(),updatedAt:serverTimestamp()},{merge:true});
+  await setDoc(doc(studentStore,"studentAccounts",studentAuth.currentUser.uid,"pushTokens",token),{token,createdAt:serverTimestamp(),updatedAt:serverTimestamp()},{merge:true});
   return true;
 }
 export async function logoutStudent(){await signOut(studentAuth);}
 export function currentUser(){return auth.currentUser;}
-window.msuFirebase={registerTeacher,loginTeacher,logout,loadTeacher,saveTeacher,createStudentAccount,loginStudent,logoutStudent,loadStudentData,submitStudentLeave,updateLeave,loadTeacherLeaveApplications,watchTeacherLeaveApplications,currentUser};
+window.msuFirebase={registerTeacher,loginTeacher,logout,loadTeacher,saveTeacher,createStudentAccount,loginStudent,logoutStudent,loadStudentData,submitStudentLeave,updateLeave,loadTeacherLeaveApplications,watchTeacherLeaveApplications,currentUser,listEnrollmentClasses,createEnrollmentRequest,listTeacherEnrollmentRequests,watchTeacherEnrollmentRequests,getEnrollmentPhoto,reviewEnrollmentRequest};
 window.msuFirebaseReady=true;

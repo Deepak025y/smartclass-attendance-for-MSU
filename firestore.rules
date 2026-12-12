@@ -14,6 +14,22 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/publicClasses/$(classId)).data.teacherUid == request.auth.uid
         && isTeacher(request.auth.uid);
     }
+    match /enrollmentRequests/{requestId} {
+      allow create: if signedIn() && request.resource.data.studentUid == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.teacherUid is string
+        && request.resource.data.classId is string
+        && exists(/databases/$(database)/documents/publicClasses/$(request.resource.data.classId))
+        && get(/databases/$(database)/documents/publicClasses/$(request.resource.data.classId)).data.teacherUid == request.resource.data.teacherUid
+        && get(/databases/$(database)/documents/publicClasses/$(request.resource.data.classId)).data.active == true
+        && request.resource.data.className == get(/databases/$(database)/documents/publicClasses/$(request.resource.data.classId)).data.name;
+      allow read: if signedIn() && (resource.data.studentUid == request.auth.uid
+        || (isTeacher(request.auth.uid) && resource.data.teacherUid == request.auth.uid));
+      allow update: if isTeacher(request.auth.uid) && resource.data.teacherUid == request.auth.uid
+        && resource.data.status == 'pending' && request.resource.data.status in ['approved','rejected']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','reviewedAt','reviewedBy']);
+      allow delete: if false;
+    }
     match /teacherProfiles/{uid} {
       allow read: if signedIn() && request.auth.uid == uid;
       allow write: if false;
@@ -34,8 +50,8 @@ service cloud.firestore {
         allow read: if signedIn() && (request.auth.uid == uid ||
           (get(/databases/$(database)/documents/studentAccounts/$(uid)).data.teacherUid == request.auth.uid && isTeacher(request.auth.uid)));
         allow create, update, delete: if signedIn()
-          && exists(/databases/$(database)/documents/studentAccounts/$(uid))
-          && get(/databases/$(database)/documents/studentAccounts/$(uid)).data.teacherUid == request.auth.uid
+          && existsAfter(/databases/$(database)/documents/studentAccounts/$(uid))
+          && getAfter(/databases/$(database)/documents/studentAccounts/$(uid)).data.teacherUid == request.auth.uid
           && isTeacher(request.auth.uid);
       }
       match /pushTokens/{tokenId} {
@@ -47,13 +63,13 @@ service cloud.firestore {
         allow read: if signedIn() && (request.auth.uid == uid ||
           (get(/databases/$(database)/documents/studentAccounts/$(uid)).data.teacherUid == request.auth.uid && isTeacher(request.auth.uid)));
         allow create, update, delete: if signedIn()
-          && exists(/databases/$(database)/documents/studentAccounts/$(uid))
-          && get(/databases/$(database)/documents/studentAccounts/$(uid)).data.teacherUid == request.auth.uid
+          && existsAfter(/databases/$(database)/documents/studentAccounts/$(uid))
+          && getAfter(/databases/$(database)/documents/studentAccounts/$(uid)).data.teacherUid == request.auth.uid
           && isTeacher(request.auth.uid);
       }
     }
     match /publicClasses/{classId} {
-      allow read: if signedIn();
+      allow read: if true;
       allow create, update, delete: if signedIn() && isTeacher(request.auth.uid)
         && request.resource.data.teacherUid == request.auth.uid;
       match /students/{studentId} {

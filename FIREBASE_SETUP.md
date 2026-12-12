@@ -14,7 +14,7 @@ Project ID: `maharaja-sayajirao-university`
 
 ## One-time Firebase Console steps
 
-The application code is committed to GitHub, but your Firestore database still blocks all access until you publish the updated rules.
+The application code is committed to GitHub. Firestore and Storage rules must be deployed before the enrollment workflow can safely accept real student data.
 
 1. Open [Firestore Rules](https://console.firebase.google.com/project/maharaja-sayajirao-university/firestore/rules).
 2. Open the repository file [firestore.rules](https://github.com/Deepak025y/smartclass-attendance-for-MSU/blob/main/firestore.rules), copy its complete contents, paste them into the Rules editor, and click **Publish**.
@@ -42,12 +42,23 @@ Roll numbers can repeat in different classes. Use distinct class names for disti
 - Do not change the security rules to broad authenticated-user read/write access. Do not put passwords, face descriptors, or private leave reasons in public class documents.
 - The Firebase web config in `firebase-config.js` is public client configuration. Never put a service-account private key in this repository.
 
-## Publish the student sync and push-notification fixes
+## Publish enrollment, student sync and push-notification rules
 
 The repository now includes the Firestore rules path in `firebase.json`. After pulling the latest `main` branch, deploy the updated rules and notification functions from the repository root:
 
 ```bash
-firebase deploy --only firestore:rules,functions --project maharaja-sayajirao-university
+firebase deploy --only firestore:rules,storage,functions --project maharaja-sayajirao-university
 ```
 
 Cloud Functions deployment may require the Firebase project to use the Blaze billing plan. Students must sign in to the student portal, select **Enable phone notifications**, and allow browser notifications on each device. In-app notifications and live attendance updates work while the student portal is open once the new Firestore rules are published.
+
+
+## Student self-enrollment and teacher approval
+
+- Students can browse active classes or enter the class ID / enrollment code on the student portal.
+- A student creates a portal credential, submits name, roll number, contact email and one reference photo. The request remains pending until the owning teacher reviews it.
+- Enrollment photos are uploaded to the private Firebase Storage path `enrollmentPhotos/{studentUid}/{requestId}`; the teacher can read the image for review. Storage rules limit uploads to JPG, PNG or WEBP under 5 MB.
+- The teacher's **Enrollment requests** tab receives live Firestore updates. Approval processes the submitted photo through the existing browser face detector, creates the private teacher roster entry and student account mapping, and sends an in-app student notification. Rejection sends a rejection notification.
+- Class enrollment codes are shown in the teacher's class list and published with the public class directory. Existing classes receive a code the next time their teacher opens the dashboard and saves the cloud data.
+- Deploy both Firestore and Storage rules before using the feature: `firebase deploy --only firestore:rules,storage --project maharaja-sayajirao-university`.
+- GitHub Pages only hosts the static front end. This repository change does not itself deploy Firebase rules or Cloud Functions. Confirm Firebase Authentication, Firestore and Storage are enabled for the project before inviting students.
