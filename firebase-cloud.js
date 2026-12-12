@@ -15,7 +15,7 @@ const auth = getAuth(app);
 // Keep student sign-ins isolated from the teacher dashboard, even across tabs.
 const studentApp = initializeApp(firebaseConfig,"msu-student-portal");
 const studentAuth = getAuth(studentApp);
-const store = getFirestore(app);
+const store = getFirestore(app);\nconst studentStore = getFirestore(studentApp);\nconst storage = getStorage(app);\nconst studentStorage = getStorage(studentApp);
 const storage = getStorage(app);
 const WEB_PUSH_VAPID_KEY = "BOy-Y6NFadp6hd1l3UqxN1l5E6_T2tYe67APQ6rNsZkGv1fwFoPM708QIRqoy15Alsv7mNz1-z1_ROx30URoJ6g";
 const empty = () => ({classes:[],students:[],sessions:[],attendance:{},leaveApplications:[],notifications:[]});
