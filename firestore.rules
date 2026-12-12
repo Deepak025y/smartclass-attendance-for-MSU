@@ -18,7 +18,11 @@ service cloud.firestore {
       allow create: if signedIn() && request.resource.data.studentUid == request.auth.uid
         && request.resource.data.status == 'pending'
         && request.resource.data.teacherUid is string
-        && request.resource.data.classId is string;
+        && request.resource.data.classId is string
+        && exists(/databases/$(database)/documents/publicClasses/$(request.resource.data.classId))
+        && get(/databases/$(database)/documents/publicClasses/$(request.resource.data.classId)).data.teacherUid == request.resource.data.teacherUid
+        && get(/databases/$(database)/documents/publicClasses/$(request.resource.data.classId)).data.active == true
+        && request.resource.data.className == get(/databases/$(database)/documents/publicClasses/$(request.resource.data.classId)).data.name;
       allow read: if signedIn() && (resource.data.studentUid == request.auth.uid
         || (isTeacher(request.auth.uid) && resource.data.teacherUid == request.auth.uid));
       allow update: if isTeacher(request.auth.uid) && resource.data.teacherUid == request.auth.uid
