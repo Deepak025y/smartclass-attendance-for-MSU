@@ -389,7 +389,7 @@ export async function listEnrollmentClasses(){
 }
 export async function createEnrollmentRequest({classId,className,teacherUid,name,roll,email,password,photoFile}){
   if(!classId||!className||!teacherUid||!name?.trim()||!roll?.trim()||!email?.trim()||!password||!photoFile) throw new Error("Complete every field and select a reference photograph.");
-  if(!/^image\\/(jpeg|png|webp)$/i.test(photoFile.type)) throw new Error("Use a JPG, PNG or WEBP photograph.");
+  if(!/^image\/(jpeg|png|webp)$/i.test(photoFile.type)) throw new Error("Use a JPG, PNG or WEBP photograph.");
   if(photoFile.size>5*1024*1024) throw new Error("The photograph must be 5 MB or smaller.");
   const alias=await studentAlias(className,roll);
   const cred=await createUserWithEmailAndPassword(studentAuth,alias,password);
@@ -405,6 +405,7 @@ export async function createEnrollmentRequest({classId,className,teacherUid,name
     });
     return {requestId,uid:cred.user.uid};
   }catch(error){
+    await deleteObject(storageRef(studentStorage,path)).catch(()=>{});
     await deleteUser(cred.user).catch(()=>{});
     throw error;
   }
