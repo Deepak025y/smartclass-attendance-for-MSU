@@ -46,8 +46,8 @@ service cloud.firestore {
         allow read: if signedIn() && (request.auth.uid == uid ||
           (get(/databases/$(database)/documents/studentAccounts/$(uid)).data.teacherUid == request.auth.uid && isTeacher(request.auth.uid)));
         allow create, update, delete: if signedIn()
-          && exists(/databases/$(database)/documents/studentAccounts/$(uid))
-          && get(/databases/$(database)/documents/studentAccounts/$(uid)).data.teacherUid == request.auth.uid
+          && existsAfter(/databases/$(database)/documents/studentAccounts/$(uid))
+          && getAfter(/databases/$(database)/documents/studentAccounts/$(uid)).data.teacherUid == request.auth.uid
           && isTeacher(request.auth.uid);
       }
       match /pushTokens/{tokenId} {
