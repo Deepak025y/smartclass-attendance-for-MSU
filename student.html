@@ -151,7 +151,8 @@ $("enrollForm").onsubmit=async e=>{
  finally{enrollmentInProgress=false;button.disabled=false;button.textContent="Submit enrollment request"}
 };
 loadEnrollmentClasses();
-\n
+
+
 async function loadEnrollmentClasses(){
  try{const api=await getCloud();enrollmentClasses=await api.listEnrollmentClasses();$("enrollClass").innerHTML='<option value="">Select a class (optional if using code)</option>'+enrollmentClasses.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.name)+'</option>').join('')}
  catch(error){$("enrollClass").innerHTML='<option value="">Class directory unavailable</option>';$("enrollStatus").textContent=error.message||"Could not load classes."}
@@ -167,7 +168,9 @@ $("enrollForm").onsubmit=async e=>{
  finally{enrollmentInProgress=false;button.disabled=false;button.textContent="Submit enrollment request"}
 };
 loadEnrollmentClasses();
-\ngetCloud().then(api=>api.onStudentAuthStateChanged(async user=>{
+
+getCloud().then(api=>api.onStudentAuthStateChanged(async user=>{
+ if(enrollmentInProgress)return;
  if(!user){if(stopLiveUpdates){stopLiveUpdates();stopLiveUpdates=null}return}
  if(student?.uid===user.uid&&db)return;
  try{
