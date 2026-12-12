@@ -153,22 +153,6 @@ $("enrollForm").onsubmit=async e=>{
 loadEnrollmentClasses();
 
 
-async function loadEnrollmentClasses(){
- try{const api=await getCloud();enrollmentClasses=await api.listEnrollmentClasses();$("enrollClass").innerHTML='<option value="">Select a class (optional if using code)</option>'+enrollmentClasses.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.name)+'</option>').join('')}
- catch(error){$("enrollClass").innerHTML='<option value="">Class directory unavailable</option>';$("enrollStatus").textContent=error.message||"Could not load classes."}
-}
-$("enrollForm").onsubmit=async e=>{
- e.preventDefault();const status=$("enrollStatus"),button=$("enrollSubmit"),code=$("enrollCode").value.trim(),selected=$("enrollClass").value;
- const cls=code?enrollmentClasses.find(c=>String(c.id)===code||String(c.enrollmentCode||"").toLowerCase()===code.toLowerCase()):enrollmentClasses.find(c=>String(c.id)===selected);
- if(!cls){status.textContent="Select a class or enter a valid Class ID / enrollment code.";return}
- const photo=$("enrollPhoto").files?.[0];if(!photo){status.textContent="Please upload your reference photograph.";return}
- enrollmentInProgress=true;button.disabled=true;button.textContent="Submitting…";status.textContent="Creating your account and uploading your photograph…";
- try{const api=await getCloud();await api.createEnrollmentRequest({classId:cls.id,className:cls.name,teacherUid:cls.teacherUid,name:$("enrollName").value,roll:$("enrollRoll").value,email:$("enrollEmail").value,password:$("enrollPassword").value,photoFile:photo});await api.logoutStudent().catch(()=>{});$("enrollForm").reset();status.textContent="Request submitted for "+cls.name+". Your teacher must approve it before you can log in. After approval, sign in using class name, roll number and password.";status.style.color="#168653"}
- catch(error){status.textContent=error?.message||"Could not submit your request.";status.style.color="#b91c1c"}
- finally{enrollmentInProgress=false;button.disabled=false;button.textContent="Submit enrollment request"}
-};
-loadEnrollmentClasses();
-
 getCloud().then(api=>api.onStudentAuthStateChanged(async user=>{
  if(enrollmentInProgress)return;
  if(!user){if(stopLiveUpdates){stopLiveUpdates();stopLiveUpdates=null}return}
