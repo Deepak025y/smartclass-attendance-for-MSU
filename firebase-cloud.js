@@ -284,10 +284,11 @@ export async function createStudentAccount({className,roll,password,student,teac
 export async function loginStudent(className,roll,password){
   const email=await studentAlias(className,roll);
   const cred=await signInWithEmailAndPassword(studentAuth,email,password);
-  const snap=await getDoc(doc(store,"studentAccounts",cred.user.uid));
+  const snap=await getDoc(doc(studentStore,"studentAccounts",cred.user.uid));
   if(!snap.exists()){await signOut(studentAuth);throw new Error("Student account mapping was not found. Ask your teacher to check your registration.");}
   const mapping=snap.data();
-  if(mapping.enrollmentStatus==="rejected"){await signOut(studentAuth);throw new Error("Your enrollment request was rejected. Please contact your teacher.");}\n  if(norm(mapping.className)!==norm(className)||norm(mapping.roll)!==norm(roll)){
+  if(mapping.enrollmentStatus==="rejected"){await signOut(studentAuth);throw new Error("Your enrollment request was rejected. Please contact your teacher.");}
+  if(norm(mapping.className)!==norm(className)||norm(mapping.roll)!==norm(roll)){
     await signOut(studentAuth);throw new Error("Class or roll number does not match this student account.");
   }
   return {user:cred.user,mapping};
@@ -297,19 +298,19 @@ export async function loadStudentData(mapping){
   if(!user) throw new Error("Your student session has expired. Please log in again.");
   if(!mapping?.classId || mapping.roll==null) throw new Error("Student profile is incomplete. Ask your teacher to check your account.");
   if(mapping.studentUid && mapping.studentUid!==user.uid) throw new Error("This student profile does not belong to the signed-in account.");
-  const classesSnap=await getDocs(query(collection(store,"publicClasses"),where("active","==",true)));
+  const classesSnap=await getDocs(query(collection(studentStore,"publicClasses"),where("active","==",true)));
   const classes=classesSnap.docs.map(d=>({id:d.id,...d.data()}));
   // Load class summaries and the student's private records concurrently so a
   // large class directory does not leave the portal waiting on sequential reads.
   const classDetails=await Promise.all(classes.map(async cls=>{
-    const attendanceSnap=await getDocs(collection(store,"publicClasses",cls.id,"attendance"));
+    const attendanceSnap=await getDocs(collection(studentStore,"publicClasses",cls.id,"attendance"));
     const days=attendanceSnap.docs.map(d=>d.data()).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
     return {...cls,studentCount:cls.studentCount||0,sessions:days.length,days};
   }));
   const [ownSnap,notificationSnap,leaveSnap]=await Promise.all([
-    getDocs(collection(store,"studentAccounts",user.uid,"attendance")),
-    getDocs(collection(store,"studentAccounts",user.uid,"notifications")),
-    getDocs(query(collection(store,"publicClasses",mapping.classId,"leaveApplications"),where("studentUid","==",user.uid)))
+    getDocs(collection(studentStore,"studentAccounts",user.uid,"attendance")),
+    getDocs(collection(studentStore,"studentAccounts",user.uid,"notifications")),
+    getDocs(query(collection(studentStore,"publicClasses",mapping.classId,"leaveApplications"),where("studentUid","==",user.uid)))
   ]);
   const attendance={}; attendance[mapping.classId]={};
   ownSnap.forEach(d=>{const v=d.data();if(v.date)attendance[mapping.classId][v.date]={[String(mapping.roll)]:v.status};});
@@ -326,7 +327,7 @@ export async function submitStudentLeave(mapping,leave){
   if(!mapping?.classId || !mapping?.studentId) throw new Error("Student profile is incomplete. Please log in again.");
   if(!leave?.from || !leave?.to || leave.to<leave.from || !String(leave.reason||"").trim()) throw new Error("Enter valid leave dates and a reason.");
   const id=crypto.randomUUID();
-  await setDoc(doc(store,"publicClasses",mapping.classId,"leaveApplications",id),{
+  await setDoc(doc(studentStore,"publicClasses",mapping.classId,"leaveApplications",id),{
     ...plain(leave),studentUid:studentAuth.currentUser.uid,studentId:mapping.studentId,
     classId:mapping.classId,status:"Pending",submittedAt:serverTimestamp()
   });
@@ -336,9 +337,9 @@ export async function submitStudentLeave(mapping,leave){
 export function onStudentAuthStateChanged(callback){
   return onAuthStateChanged(studentAuth,callback);
 }
-export async function restoreStudentSession(user){
+export async function restudentStoreStudentSession(user){
   if(!user) return null;
-  const snap=await getDoc(doc(store,"studentAccounts",user.uid));
+  const snap=await getDoc(doc(studentStore,"studentAccounts",user.uid));
   if(!snap.exists()) return null;
   const mapping=snap.data();
   if(mapping.studentUid && mapping.studentUid!==user.uid) throw new Error("Student account mapping does not match this login.");
@@ -349,33 +350,33 @@ export function watchStudentUpdates(mapping, callbacks={}){
   const uid=studentAuth.currentUser?.uid;
   if(!uid) throw new Error("Student session is not active.");
   const unsubs=[];
-  const accountRef=doc(store,"studentAccounts",uid);
+  const accountRef=doc(studentStore,"studentAccounts",uid);
   unsubs.push(onSnapshot(accountRef,snap=>{
     if(snap.exists()) callbacks.onProfile?.(snap.data());
   },err=>callbacks.onError?.(err)));
-  const classesQuery=query(collection(store,"publicClasses"),where("active","==",true));
+  const classesQuery=query(collection(studentStore,"publicClasses"),where("active","==",true));
   unsubs.push(onSnapshot(classesQuery,async snap=>{
     try{
       const classes=snap.docs.map(d=>({id:d.id,...d.data()}));
       const classDetails=await Promise.all(classes.map(async cls=>{
-        const daysSnap=await getDocs(collection(store,"publicClasses",cls.id,"attendance"));
+        const daysSnap=await getDocs(collection(studentStore,"publicClasses",cls.id,"attendance"));
         const days=daysSnap.docs.map(d=>d.data()).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
         return {...cls,studentCount:cls.studentCount||0,sessions:days.length,days};
       }));
       callbacks.onClasses?.({classes,classDetails});
     }catch(error){callbacks.onError?.(error)}
   },err=>callbacks.onError?.(err)));
-  const attendanceRef=collection(store,"studentAccounts",uid,"attendance");
+  const attendanceRef=collection(studentStore,"studentAccounts",uid,"attendance");
   unsubs.push(onSnapshot(attendanceRef,snap=>{
     const attendance={[mapping.classId]:{}};
     snap.forEach(d=>{const v=d.data();attendance[mapping.classId][v.date]={[String(mapping.roll)]:v.status};});
     callbacks.onAttendance?.(attendance);
   },err=>callbacks.onError?.(err)));
-  const notificationRef=collection(store,"studentAccounts",uid,"notifications");
+  const notificationRef=collection(studentStore,"studentAccounts",uid,"notifications");
   unsubs.push(onSnapshot(notificationRef,snap=>{
     callbacks.onNotifications?.(snap.docs.map(d=>({id:d.id,...d.data()})));
   },err=>callbacks.onError?.(err)));
-  const leaveRef=query(collection(store,"publicClasses",String(mapping.classId),"leaveApplications"),where("studentUid","==",uid));
+  const leaveRef=query(collection(studentStore,"publicClasses",String(mapping.classId),"leaveApplications"),where("studentUid","==",uid));
   unsubs.push(onSnapshot(leaveRef,snap=>{
     callbacks.onLeaveApplications?.(snap.docs.map(d=>({id:d.id,...d.data()})));
   },err=>callbacks.onError?.(err)));
@@ -384,7 +385,7 @@ export function watchStudentUpdates(mapping, callbacks={}){
 
 
 export async function listEnrollmentClasses(){
-  const snap=await getDocs(query(collection(store,"publicClasses"),where("active","==",true)));
+  const snap=await getDocs(query(collection(studentStore,"publicClasses"),where("active","==",true)));
   return snap.docs.map(d=>({id:d.id,...d.data()}));
 }
 export async function createEnrollmentRequest({classId,className,teacherUid,name,roll,email,password,photoFile}){
@@ -397,7 +398,7 @@ export async function createEnrollmentRequest({classId,className,teacherUid,name
   const path="enrollmentPhotos/"+cred.user.uid+"/"+requestId;
   try{
     await uploadBytes(storageRef(studentStorage,path),photoFile,{contentType:photoFile.type});
-    await setDoc(doc(store,"enrollmentRequests",requestId),{
+    await setDoc(doc(studentStore,"enrollmentRequests",requestId),{
       requestId,studentUid:cred.user.uid,classId:String(classId),className:String(className),
       teacherUid:String(teacherUid),name:String(name).trim(),roll:String(roll).trim(),
       contactEmail:String(email).trim().toLowerCase(),photoPath:path,status:"pending",
@@ -411,12 +412,12 @@ export async function createEnrollmentRequest({classId,className,teacherUid,name
 }
 export async function listTeacherEnrollmentRequests(teacherUid){
   await requireTeacherSession(teacherUid);
-  const snap=await getDocs(query(collection(store,"enrollmentRequests"),where("teacherUid","==",teacherUid)));
+  const snap=await getDocs(query(collection(studentStore,"enrollmentRequests"),where("teacherUid","==",teacherUid)));
   return snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.requestedAt?.toMillis?.()||0)-(a.requestedAt?.toMillis?.()||0));
 }
 export async function watchTeacherEnrollmentRequests(teacherUid,callback,onError=()=>{}){
   await requireTeacherSession(teacherUid);
-  return onSnapshot(query(collection(store,"enrollmentRequests"),where("teacherUid","==",teacherUid)),snap=>{
+  return onSnapshot(query(collection(studentStore,"enrollmentRequests"),where("teacherUid","==",teacherUid)),snap=>{
     callback(snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.requestedAt?.toMillis?.()||0)-(a.requestedAt?.toMillis?.()||0)));
   },onError);
 }
@@ -473,7 +474,7 @@ export async function enableStudentPush(){
   const messaging=getMessaging(studentApp);
   const token=await getToken(messaging,{vapidKey:WEB_PUSH_VAPID_KEY,serviceWorkerRegistration:registration});
   if(!token) throw new Error("Could not obtain a push token. Try again after allowing notifications.");
-  await setDoc(doc(store,"studentAccounts",studentAuth.currentUser.uid,"pushTokens",token),{token,createdAt:serverTimestamp(),updatedAt:serverTimestamp()},{merge:true});
+  await setDoc(doc(studentStore,"studentAccounts",studentAuth.currentUser.uid,"pushTokens",token),{token,createdAt:serverTimestamp(),updatedAt:serverTimestamp()},{merge:true});
   return true;
 }
 export async function logoutStudent(){await signOut(studentAuth);}
