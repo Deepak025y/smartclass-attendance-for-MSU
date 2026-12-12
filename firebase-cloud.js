@@ -440,7 +440,7 @@ export async function reviewEnrollmentRequest({teacherUid,requestId,status,stude
     if(!classSnap.exists()||classSnap.data().teacherUid!==teacherUid||classSnap.data().active!==true) throw new Error("The class is no longer active or is not owned by this teacher.");
     const duplicate=await getDocs(query(collection(store,"teacherData",teacherUid,"students"),where("classId","==",request.classId),where("roll","==",request.roll)));
     if(!duplicate.empty) throw new Error("This roll number is already registered in this class.");
-    batch.set(profileRef,{...plain(student),authUid:request.studentUid});
+    batch.set(profileRef,{...plain(student),descriptors:Object.fromEntries(student.descriptors.map((sample,index)=>[String(index),sample])),authUid:request.studentUid});
     batch.set(accountRef,{
       studentUid:request.studentUid,teacherUid,classId:String(request.classId),studentId:String(student.id),
       className:String(request.className),roll:String(request.roll),name:String(request.name),
