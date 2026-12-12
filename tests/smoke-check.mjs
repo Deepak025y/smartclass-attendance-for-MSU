@@ -8,6 +8,8 @@ const student = read("../student.html");
 const cloud = read("../firebase-cloud.js");
 const config = read("../firebase-config.js");
 const rules = read("../firestore.rules");
+const storageRules = read("../storage.rules");
+const firebase = JSON.parse(read("../firebase.json"));
 
 function syntaxCheck(source, label) {
   const result = spawnSync(process.execPath, ["--check", "--input-type=module"], {
@@ -58,6 +60,22 @@ assert.match(student, /announcePresent\(/);
 assert.match(student, /onNotifications:value=>/);
 assert.match(rules, /match \/notifications\/\{notificationId\}[\s\S]*?allow read: if signedIn\(\) && \(request\.auth\.uid == uid \|\|/);
 assert.ok(rules.includes("match /{document=**} { allow read, write: if false; }"), "Firestore must retain default-deny rules");
+
+
+assert.match(student, /id="enrollForm"/, "Student portal must provide self-enrollment");
+assert.match(student, /id="enrollPhoto"/, "Student enrollment must collect a reference photo");
+assert.match(student, /id="enrollConsent"/, "Student enrollment must collect photo-processing consent");
+assert.match(index, /id="enrollments"/, "Teacher portal must provide an enrollment inbox");
+assert.match(index, /watchTeacherEnrollmentRequests\(user\.uid/, "Teacher inbox must receive live enrollment requests");
+assert.match(index, /reviewEnrollmentRequest\(\{teacherUid:user\.uid,requestId,status:'approved'/, "Teacher approval must activate the student");
+assert.match(cloud, /export async function createEnrollmentRequest/, "Firebase must create student enrollment requests");
+assert.match(cloud, /export async function watchTeacherEnrollmentRequests/, "Firebase must stream teacher enrollment requests");
+assert.match(cloud, /export async function reviewEnrollmentRequest/, "Firebase must support teacher approval and rejection");
+assert.match(cloud, /uploadBytes\(storageRef\(studentStorage/, "Student photographs must upload through student-authenticated Storage");
+assert.match(cloud, /collection\(store,"enrollmentRequests"/, "Teacher enrollment review must use teacher-authenticated Firestore");
+assert.match(rules, /match \/enrollmentRequests\//, "Firestore rules must protect enrollment requests");
+assert.match(storageRules, /match \/enrollmentPhotos\//, "Storage rules must protect enrollment photographs");
+assert.equal(firebase.storage.rules, "storage.rules", "Firebase deployment config must include Storage rules");
 
 console.log("SmartClass static smoke checks passed.");
 console.log("- Teacher and student scripts parse");
