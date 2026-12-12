@@ -109,7 +109,7 @@ async function syncPublic(uid, data) {
     const roster=data.students.filter(s=>s.classId===c.id);
     const sessions=Object.entries(data.attendance?.[c.id]||{});
     batch.set(doc(store,"publicClasses",String(c.id)),{
-      classId:String(c.id),name:c.name,teacherUid:uid,active:true,
+      classId:String(c.id),name:c.name,teacherUid:uid,enrollmentCode:String(c.enrollmentCode||""),active:true,
       studentCount:roster.length,sessionCount:sessions.length,updatedAt:serverTimestamp()
     },{merge:true}); n++;
     const oldStudents=await getDocs(collection(store,"publicClasses",String(c.id),"students"));
