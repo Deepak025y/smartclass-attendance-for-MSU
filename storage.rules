@@ -8,8 +8,8 @@ service firebase.storage {
         && request.resource.contentType.matches('image/(jpeg|png|webp)');
       allow read: if request.auth != null
         && (request.auth.uid == studentUid
-          || firestore.get(/databases/(default)/documents/enrollmentRequests/$(requestId)).data.teacherUid == request.auth.uid);
-      allow update, delete: if false;
+          || firestore.get(/databases/(default)/documents/enrollmentRequests/$(requestId)).data.teacherUid == request.auth.uid\n          && firestore.get(/databases/(default)/documents/enrollmentRequests/$(requestId)).data.studentUid == studentUid);
+      allow update: if false;\n      allow delete: if request.auth != null\n        && firestore.get(/databases/(default)/documents/enrollmentRequests/$(requestId)).data.teacherUid == request.auth.uid;
     }
   }
 }
