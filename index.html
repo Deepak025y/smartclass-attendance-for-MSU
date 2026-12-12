@@ -267,7 +267,7 @@ function displayDateDMY(value){if(!value)return '';const v=String(value);const m
 function cname(id){return db.classes.find(c=>c.id===id)?.name||'Class'}
 function fill(sel){sel.innerHTML='<option value="">Select class</option>'+db.classes.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')}
 function render(){fill($('studentClass'));fill($('takeClass'));fill($('exportClass'));fill($('analyticsClass')); $('cc').textContent=db.classes.length;$('sc').textContent=db.students.length;$('sessc').textContent=db.sessions.length;
- $('classes').innerHTML=db.classes.length?`<table><tr><th>Class</th><th>Students</th><th></th></tr>${db.classes.map(c=>`<tr><td>${esc(c.name)}</td><td>${db.students.filter(s=>s.classId===c.id).length}</td><td><button data-delclass="${c.id}" style="background:#b42318">Delete</button></td></tr>`).join('')}</table>`:'<p class="muted">Create your first class.</p>';
+ $('classes').innerHTML=db.classes.length?`<table><tr><th>Class</th><th>Enrollment code</th><th>Students</th><th></th></tr>${db.classes.map(c=>`<tr><td>${esc(c.name)}</td><td><code>${esc(c.enrollmentCode||'Sync to generate')}</code></td><td>${db.students.filter(s=>s.classId===c.id).length}</td><td><button data-delclass="${c.id}" style="background:#b42318">Delete</button></td></tr>`).join('')}</table>`:'<p class="muted">Create your first class.</p>';
  $('students').innerHTML=db.classes.map(c=>{let ss=db.students.filter(s=>s.classId===c.id);return ss.length?`<h3>${esc(c.name)}</h3><table><tr><th>Name</th><th>Roll</th><th>Samples</th><th></th></tr>${ss.map(s=>`<tr><td>${esc(s.name)}</td><td>${esc(s.roll)}</td><td>${s.descriptors.length}</td><td><button data-delstudent="${s.id}" style="background:#b42318">Delete</button></td></tr>`).join('')}</table>`:''}).join('')||'<p class="muted">No students registered.</p>';renderReports();renderLeaveInbox()}
 $('classForm').onsubmit=e=>{e.preventDefault();const className=$('className').value.trim();db.classes.push({id:uid(),name:className,enrollmentCode:makeEnrollmentCode(className)});save();$('className').value='';render();notice('Class created.','good')};
 $('classes').onclick=e=>{let b=e.target.closest('[data-delclass]');if(!b)return;if(!confirm('Delete this class and its students?'))return;db.classes=db.classes.filter(c=>c.id!==b.dataset.delclass);db.students=db.students.filter(s=>s.classId!==b.dataset.delclass);save();render()};
@@ -292,6 +292,40 @@ $('studentForm').onsubmit=async e=>{
   const student={id:uid(),classId,name,roll,descriptors:desc};try{const fb=await waitCloud();student.authUid=await fb.createStudentAccount({className:cname(classId),roll,password:$('studentPortalPassword').value,student,teacherUid:user.uid});}catch(err){return notice('Student account could not be created: '+err.message,'warn')}db.students.push(student);save();$('studentForm').reset();$('previews').innerHTML='';$('photoInfo').textContent='No photos selected.';render();$('photoInfo').textContent=`Completed: ${files.length} photos processed; ${processed} face samples saved; ${unreadable} photos had no extractable face.`;notice(`Registered ${name} with ${processed} face samples from ${files.length} photos.`,'good');
  }finally{$('addStudent').disabled=false}
 };
+
+function renderEnrollmentRequests(){
+ const pending=enrollmentRequests.filter(x=>x.status==='pending');
+ const badge=$('enrollmentBadge');if(badge)badge.textContent=pending.length?'('+pending.length+')':'';
+ const status=$('enrollmentSyncStatus');if(status)status.textContent=pending.length?pending.length+' pending request(s) · Live updates on':'No pending requests · Live updates on';
+ const host=$('enrollmentRequests');if(!host)return;
+ host.innerHTML=enrollmentRequests.length?enrollmentRequests.map(r=>`<div class="item" style="display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center">
+  <div><b>${esc(r.name)}</b> · Roll ${esc(r.roll)}<br><small class="muted">${esc(r.className)} · ${esc(r.contactEmail||'')}</small><br><span class="pill">${esc(r.status)}</span></div>
+  <div>${r.status==='pending'?'<button type="button" data-enroll-approve="'+esc(r.id)+'">Approve</button> <button type="button" class="secondary" data-enroll-reject="'+esc(r.id)+'">Reject</button>':''}</div>
+ </div>`).join(''):'<p class="muted">No enrollment requests yet.</p>';
+}
+$('enrollmentRequests').onclick=async e=>{
+ const approve=e.target.closest('[data-enroll-approve]'),reject=e.target.closest('[data-enroll-reject]');
+ if(!approve&&!reject)return;
+ const requestId=(approve||reject).dataset.enrollApprove||(approve||reject).dataset.enrollReject;
+ const req=enrollmentRequests.find(x=>x.id===requestId);if(!req||req.status!=='pending')return;
+ const button=approve||reject;button.disabled=true;button.textContent=approve?'Processing photo…':'Rejecting…';
+ try{
+  const fb=await waitCloud();
+  if(reject){
+   await fb.reviewEnrollmentRequest({teacherUid:user.uid,requestId,status:'rejected'});
+   notice('Enrollment request rejected.','good');return;
+  }
+  const blob=await fb.getEnrollmentPhoto(req.photoPath);
+  const file=new File([blob],'student-reference.jpg',{type:blob.type||'image/jpeg'});
+  const result=await processEnrollmentImage(file);
+  if(!result.detected)throw new Error('No face could be detected in the submitted photograph. Ask the student to submit a clear, front-facing photo.');
+  const student={id:uid(),classId:String(req.classId),name:String(req.name),roll:String(req.roll),descriptors:[result.descriptor],authUid:String(req.studentUid)};
+  await fb.reviewEnrollmentRequest({teacherUid:user.uid,requestId,status:'approved',student});
+  db.students.push(student);
+  notice('Student '+req.name+' approved and added to face recognition.','good');
+ }catch(err){notice('Could not process enrollment: '+(err.message||err),'warn');button.disabled=false;button.textContent=approve?'Approve':'Reject';}
+};
+
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-tab]').forEach(x=>x.className=x===b?'':'secondary');['manage','take','reports','analytics','leave','enrollments'].forEach(t=>$(t).classList.toggle('hidden',t!==b.dataset.tab));if(b.dataset.tab==='reports')renderReports();if(b.dataset.tab==='analytics')renderAnalytics();if(b.dataset.tab==='leave')renderLeaveInbox();if(b.dataset.tab==='enrollments')renderEnrollmentRequests()});
 
 async function listCameras(requestAccess=false){
