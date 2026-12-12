@@ -6,8 +6,9 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {
   getFirestore, doc, getDoc, setDoc, deleteDoc, collection, getDocs,
-  writeBatch, query, where, serverTimestamp, onSnapshot
+  writeBatch, query, where, serverTimestamp, onSnapshot, updateDoc
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { getStorage, ref as storageRef, uploadBytes, getBlob } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -15,6 +16,7 @@ const auth = getAuth(app);
 const studentApp = initializeApp(firebaseConfig,"msu-student-portal");
 const studentAuth = getAuth(studentApp);
 const store = getFirestore(app);
+const storage = getStorage(app);
 const WEB_PUSH_VAPID_KEY = "BOy-Y6NFadp6hd1l3UqxN1l5E6_T2tYe67APQ6rNsZkGv1fwFoPM708QIRqoy15Alsv7mNz1-z1_ROx30URoJ6g";
 const empty = () => ({classes:[],students:[],sessions:[],attendance:{},leaveApplications:[],notifications:[]});
 const ref = (uid, group) => collection(store, "teacherData", uid, group);
@@ -377,6 +379,71 @@ export function watchStudentUpdates(mapping, callbacks={}){
   return ()=>unsubs.forEach(unsub=>unsub());
 }
 
+
+export async function listEnrollmentClasses(){
+  const snap=await getDocs(query(collection(store,"publicClasses"),where("active","==",true)));
+  return snap.docs.map(d=>({id:d.id,...d.data()}));
+}
+export async function createEnrollmentRequest({classId,className,teacherUid,name,roll,email,password,photoFile}){
+  if(!classId||!className||!teacherUid||!name?.trim()||!roll?.trim()||!email?.trim()||!password||!photoFile) throw new Error("Complete every field and select a reference photograph.");
+  if(!/^image\\/(jpeg|png|webp)$/i.test(photoFile.type)) throw new Error("Use a JPG, PNG or WEBP photograph.");
+  if(photoFile.size>5*1024*1024) throw new Error("The photograph must be 5 MB or smaller.");
+  const alias=await studentAlias(className,roll);
+  const cred=await createUserWithEmailAndPassword(studentAuth,alias,password);
+  const requestId=crypto.randomUUID();
+  const path="enrollmentPhotos/"+cred.user.uid+"/"+requestId;
+  try{
+    await uploadBytes(storageRef(storage,path),photoFile,{contentType:photoFile.type});
+    await setDoc(doc(store,"enrollmentRequests",requestId),{
+      requestId,studentUid:cred.user.uid,classId:String(classId),className:String(className),
+      teacherUid:String(teacherUid),name:String(name).trim(),roll:String(roll).trim(),
+      contactEmail:String(email).trim().toLowerCase(),photoPath:path,status:"pending",
+      requestedAt:serverTimestamp()
+    });
+    return {requestId,uid:cred.user.uid};
+  }catch(error){
+    await deleteUser(cred.user).catch(()=>{});
+    throw error;
+  }
+}
+export async function listTeacherEnrollmentRequests(teacherUid){
+  await requireTeacherSession(teacherUid);
+  const snap=await getDocs(query(collection(store,"enrollmentRequests"),where("teacherUid","==",teacherUid)));
+  return snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.requestedAt?.toMillis?.()||0)-(a.requestedAt?.toMillis?.()||0));
+}
+export async function watchTeacherEnrollmentRequests(teacherUid,callback,onError=()=>{}){
+  await requireTeacherSession(teacherUid);
+  return onSnapshot(query(collection(store,"enrollmentRequests"),where("teacherUid","==",teacherUid)),snap=>{
+    callback(snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.requestedAt?.toMillis?.()||0)-(a.requestedAt?.toMillis?.()||0)));
+  },onError);
+}
+export async function getEnrollmentPhoto(photoPath){
+  if(!auth.currentUser) throw new Error("Teacher session is not active.");
+  return getBlob(storageRef(storage,photoPath));
+}
+export async function reviewEnrollmentRequest({teacherUid,requestId,status,student}){
+  await requireTeacherSession(teacherUid);
+  if(!["approved","rejected"].includes(status)) throw new Error("Invalid enrollment decision.");
+  const requestRef=doc(store,"enrollmentRequests",requestId),snap=await getDoc(requestRef);
+  if(!snap.exists()) throw new Error("Enrollment request no longer exists.");
+  const request=snap.data();
+  if(request.teacherUid!==teacherUid) throw new Error("You do not own this enrollment request.");
+  if(request.status!=="pending") throw new Error("This enrollment request has already been reviewed.");
+  if(status==="approved"){
+    if(!student?.id||!Array.isArray(student.descriptors)||!student.descriptors.length) throw new Error("A valid face reference must be processed before approval.");
+    if(String(student.classId)!==String(request.classId)||String(student.roll)!==String(request.roll)) throw new Error("Student details do not match the request.");
+  }
+  await updateDoc(requestRef,{status,reviewedAt:serverTimestamp(),reviewedBy:teacherUid});
+  const notificationId=crypto.randomUUID();
+  const accountRef=doc(store,"studentAccounts",request.studentUid);
+  if(status==="approved" && student?.authUid!==request.studentUid) throw new Error("Student account identity mismatch.");
+  await setDoc(doc(collection(accountRef,"notifications"),notificationId),{
+    id:notificationId,message:status==="approved"?"Your enrollment in "+request.className+" has been approved. You can now sign in.":"Your enrollment request for "+request.className+" was not approved.",
+    type:"enrollment",status,createdAt:serverTimestamp(),date:new Date().toISOString().slice(0,10)
+  });
+  return true;
+}
+
 export async function enableStudentPush(){
   if(!studentAuth.currentUser) throw new Error("Sign in to your student account first.");
   if(!WEB_PUSH_VAPID_KEY || WEB_PUSH_VAPID_KEY.startsWith("PASTE_")) throw new Error("Firebase Web Push key has not been added yet. Generate a VAPID key in Firebase Console and add it to firebase-cloud.js.");
@@ -395,5 +462,5 @@ export async function enableStudentPush(){
 }
 export async function logoutStudent(){await signOut(studentAuth);}
 export function currentUser(){return auth.currentUser;}
-window.msuFirebase={registerTeacher,loginTeacher,logout,loadTeacher,saveTeacher,createStudentAccount,loginStudent,logoutStudent,loadStudentData,submitStudentLeave,updateLeave,loadTeacherLeaveApplications,watchTeacherLeaveApplications,currentUser};
+window.msuFirebase={registerTeacher,loginTeacher,logout,loadTeacher,saveTeacher,createStudentAccount,loginStudent,logoutStudent,loadStudentData,submitStudentLeave,updateLeave,loadTeacherLeaveApplications,watchTeacherLeaveApplications,currentUser,listEnrollmentClasses,createEnrollmentRequest,listTeacherEnrollmentRequests,watchTeacherEnrollmentRequests,getEnrollmentPhoto,reviewEnrollmentRequest};
 window.msuFirebaseReady=true;
