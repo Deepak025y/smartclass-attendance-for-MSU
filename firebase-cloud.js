@@ -8,7 +8,7 @@ import {
   getFirestore, doc, getDoc, setDoc, deleteDoc, collection, getDocs,
   writeBatch, query, where, serverTimestamp, onSnapshot, updateDoc
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
-import { getStorage, ref as storageRef, uploadBytes, getBlob } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
+import { getStorage, ref as storageRef, uploadBytes, getBlob, deleteObject } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -458,6 +458,7 @@ export async function reviewEnrollmentRequest({teacherUid,requestId,status,stude
     type:"enrollment",status,createdAt:serverTimestamp(),date:new Date().toISOString().slice(0,10)
   });
   await batch.commit();
+  if(request.photoPath) await deleteObject(storageRef(storage,request.photoPath)).catch(()=>{});
   return true;
 }
 export async function enableStudentPush(){
