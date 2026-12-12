@@ -412,12 +412,12 @@ export async function createEnrollmentRequest({classId,className,teacherUid,name
 }
 export async function listTeacherEnrollmentRequests(teacherUid){
   await requireTeacherSession(teacherUid);
-  const snap=await getDocs(query(collection(studentStore,"enrollmentRequests"),where("teacherUid","==",teacherUid)));
+  const snap=await getDocs(query(collection(store,"enrollmentRequests"),where("teacherUid","==",teacherUid)));
   return snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.requestedAt?.toMillis?.()||0)-(a.requestedAt?.toMillis?.()||0));
 }
 export async function watchTeacherEnrollmentRequests(teacherUid,callback,onError=()=>{}){
   await requireTeacherSession(teacherUid);
-  return onSnapshot(query(collection(studentStore,"enrollmentRequests"),where("teacherUid","==",teacherUid)),snap=>{
+  return onSnapshot(query(collection(store,"enrollmentRequests"),where("teacherUid","==",teacherUid)),snap=>{
     callback(snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.requestedAt?.toMillis?.()||0)-(a.requestedAt?.toMillis?.()||0)));
   },onError);
 }
