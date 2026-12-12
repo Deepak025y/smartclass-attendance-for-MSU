@@ -231,11 +231,14 @@ let teacherLeaveUnsubscribe=null,teacherEnrollmentUnsubscribe=null,enrollmentReq
 
 const getAccounts=()=>JSON.parse(localStorage.getItem('sc_accounts')||'[]');
 function notice(t,kind=''){ const el=$('status'); if(!t){el.className='notice hidden';return;} el.textContent=t;el.className='notice'+(kind==='good'?' success':kind?' '+kind:''); }
-function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2)}\nfunction makeEnrollmentCode(name){const slug=String(name).toUpperCase().replace(/[^A-Z0-9]+/g,'').slice(0,8)||'MSUCLASS';return 'MSU-'+slug+'-'+Math.random().toString(36).slice(2,7).toUpperCase()}
+function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2)}
+function makeEnrollmentCode(name){const slug=String(name).toUpperCase().replace(/[^A-Z0-9]+/g,'').slice(0,8)||'MSUCLASS';return 'MSU-'+slug+'-'+Math.random().toString(36).slice(2,7).toUpperCase()}
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 async function save(){if(!user)return false;let all=JSON.parse(localStorage.getItem('sc_data')||'{}');all[user.email]=db;localStorage.setItem('sc_data',JSON.stringify(all));if(user.uid&&window.msuFirebase){try{await window.msuFirebase.saveTeacher(user.uid,db);notice('Cloud data saved and synced to student accounts.','good');return true}catch(e){notice('Cloud save failed: '+e.message,'warn');return false}}return true;}
 async function load(){if(user?.uid&&window.msuFirebase)db=await window.msuFirebase.loadTeacher(user.uid);else db=JSON.parse(localStorage.getItem('sc_data')||'{}')[user.email]||{classes:[],students:[],sessions:[],attendance:{},leaveApplications:[],notifications:[]};db.classes ||= [];db.students ||= [];db.sessions ||= [];db.attendance ||= {};db.leaveApplications ||= [];db.notifications ||= [];let changed=false;db.classes.forEach(c=>{if(!c.enrollmentCode){c.enrollmentCode=makeEnrollmentCode(c.name);changed=true}});if(changed&&user?.uid)await save();}
 async function enter(u){user=u;await load();$('auth').classList.add('hidden');$('app').classList.remove('hidden');$('logout').classList.remove('hidden');$('studentPortal').classList.add('hidden');$('welcome').textContent='Welcome, '+u.name;render();
+ if(teacherEnrollmentUnsubscribe){teacherEnrollmentUnsubscribe();teacherEnrollmentUnsubscribe=null}
+ try{const fb=await waitCloud();teacherEnrollmentUnsubscribe=await fb.watchTeacherEnrollmentRequests(user.uid,items=>{enrollmentRequests=items;renderEnrollmentRequests();},err=>{const el=$('enrollmentSyncStatus');if(el)el.textContent='Enrollment inbox error: '+(err?.message||'Check Firestore rules')})}catch(err){const el=$('enrollmentSyncStatus');if(el)el.textContent='Could not connect to enrollment inbox: '+(err?.message||'Unknown error')}
  if(teacherLeaveUnsubscribe){teacherLeaveUnsubscribe();teacherLeaveUnsubscribe=null}
  try{const fb=await waitCloud();teacherLeaveUnsubscribe=await fb.watchTeacherLeaveApplications(user.uid,{onChange:items=>{db.leaveApplications=items;renderLeaveInbox();const pending=items.filter(x=>x.status==='Pending').length;const el=$('leaveSyncStatus');if(el)el.textContent=pending?pending+' pending application(s) · Live updates on':'No pending applications · Live updates on';},onError:err=>{const el=$('leaveSyncStatus');if(el)el.textContent='Live update error: '+(err?.message||'Check Firestore rules');console.error('Teacher leave listener failed:',err)}})}catch(err){const el=$('leaveSyncStatus');if(el)el.textContent='Could not connect to leave inbox: '+(err?.message||'Unknown error');console.error('Could not start teacher leave listener:',err)}
 }
@@ -321,7 +324,7 @@ $('enrollmentRequests').onclick=async e=>{
   if(!result.detected)throw new Error('No face could be detected in the submitted photograph. Ask the student to submit a clear, front-facing photo.');
   const student={id:uid(),classId:String(req.classId),name:String(req.name),roll:String(req.roll),descriptors:[result.descriptor],authUid:String(req.studentUid)};
   await fb.reviewEnrollmentRequest({teacherUid:user.uid,requestId,status:'approved',student});
-  db.students.push(student);
+  db.students.push(student);await fb.saveTeacher(user.uid,db);
   notice('Student '+req.name+' approved and added to face recognition.','good');
  }catch(err){notice('Could not process enrollment: '+(err.message||err),'warn');button.disabled=false;button.textContent=approve?'Approve':'Reject';}
 };
@@ -549,7 +552,8 @@ $('csvBtn').onclick=()=>{
  const dates=Object.keys(db.attendance[classId]||{}).sort();
  if(!dates.length)return notice('No finalized attendance dates are available for this class yet.','warn');
  const rows=[['Roll no','Name',...dates],...roster.map(st=>[st.roll,st.name,...dates.map(date=>db.attendance[classId][date][String(st.roll)]||'A')])];
- const csv=rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\r\n');
+ const csv=rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\r
+');
  download(`Maharaja Sayajirao University_${cname(classId).replace(/[^a-z0-9_-]+/gi,'_')}_attendance.csv`,csv,'text/csv;charset=utf-8');
 };
 $('jsonBtn').onclick=()=>download('smartclass-backup.json',JSON.stringify(db,null,2),'application/json');
