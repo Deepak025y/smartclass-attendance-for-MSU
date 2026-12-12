@@ -251,7 +251,7 @@ export async function saveTeacher(uid,data){
       for(const [date,records] of Object.entries(days||{}))
         attendance.push({id:String(classId)+"__"+String(date),classId,date,records:plain(records)});
     await saveStep("teacher attendance records",()=>syncGroup(uid,"attendance",attendance));
-    await saveStep("student account profiles",()=>syncStudentAccountMappings(uid,data));
+    await syncStudentAccountMappings(uid,data);
     await saveStep("public class records",()=>syncPublic(uid,data));
     await saveStep("student attendance mirrors",()=>Promise.all((data.students||[]).map(student=>syncStudentAttendance(student,data))));
     await saveStep("student notification mirrors",()=>syncStudentNotifications(uid,data));
