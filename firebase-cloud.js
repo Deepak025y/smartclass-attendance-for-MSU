@@ -19,7 +19,6 @@ const store = getFirestore(app);
 const studentStore = getFirestore(studentApp);
 const storage = getStorage(app);
 const studentStorage = getStorage(studentApp);
-const storage = getStorage(app);
 const WEB_PUSH_VAPID_KEY = "BOy-Y6NFadp6hd1l3UqxN1l5E6_T2tYe67APQ6rNsZkGv1fwFoPM708QIRqoy15Alsv7mNz1-z1_ROx30URoJ6g";
 const empty = () => ({classes:[],students:[],sessions:[],attendance:{},leaveApplications:[],notifications:[]});
 const ref = (uid, group) => collection(store, "teacherData", uid, group);
@@ -337,7 +336,7 @@ export async function submitStudentLeave(mapping,leave){
 export function onStudentAuthStateChanged(callback){
   return onAuthStateChanged(studentAuth,callback);
 }
-export async function restudentStoreStudentSession(user){
+export async function restoreStudentSession(user){
   if(!user) return null;
   const snap=await getDoc(doc(studentStore,"studentAccounts",user.uid));
   if(!snap.exists()) return null;
