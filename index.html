@@ -318,6 +318,7 @@ $('enrollmentRequests').onclick=async e=>{
    await fb.reviewEnrollmentRequest({teacherUid:user.uid,requestId,status:'rejected'});
    notice('Enrollment request rejected.','good');return;
   }
+  if(!ready)throw new Error('Face recognition models are still loading. Please wait a moment and try again.');
   const blob=await fb.getEnrollmentPhoto(req.photoPath);
   const file=new File([blob],'student-reference.jpg',{type:blob.type||'image/jpeg'});
   const result=await processEnrollmentImage(file);
