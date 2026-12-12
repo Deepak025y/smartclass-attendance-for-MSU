@@ -429,21 +429,33 @@ export async function reviewEnrollmentRequest({teacherUid,requestId,status,stude
   const request=snap.data();
   if(request.teacherUid!==teacherUid) throw new Error("You do not own this enrollment request.");
   if(request.status!=="pending") throw new Error("This enrollment request has already been reviewed.");
+  const batch=writeBatch(store),notificationId=crypto.randomUUID();
   if(status==="approved"){
     if(!student?.id||!Array.isArray(student.descriptors)||!student.descriptors.length) throw new Error("A valid face reference must be processed before approval.");
-    if(String(student.classId)!==String(request.classId)||String(student.roll)!==String(request.roll)) throw new Error("Student details do not match the request.");
+    if(String(student.classId)!==String(request.classId)||String(student.roll)!==String(request.roll)||String(student.authUid)!==String(request.studentUid)) throw new Error("Student details do not match the request.");
+    const profileRef=doc(store,"teacherData",teacherUid,"students",String(student.id));
+    const accountRef=doc(store,"studentAccounts",request.studentUid);
+    const classRef=doc(store,"publicClasses",request.classId);
+    const classSnap=await getDoc(classRef);
+    if(!classSnap.exists()||classSnap.data().teacherUid!==teacherUid||classSnap.data().active!==true) throw new Error("The class is no longer active or is not owned by this teacher.");
+    const duplicate=await getDocs(query(collection(store,"teacherData",teacherUid,"students"),where("classId","==",request.classId),where("roll","==",request.roll)));
+    if(!duplicate.empty) throw new Error("This roll number is already registered in this class.");
+    batch.set(profileRef,{...plain(student),authUid:request.studentUid});
+    batch.set(accountRef,{
+      studentUid:request.studentUid,teacherUid,classId:String(request.classId),studentId:String(student.id),
+      className:String(request.className),roll:String(request.roll),name:String(request.name),
+      updatedAt:serverTimestamp()
+    });
+    batch.set(classRef,{studentCount:(Number(classSnap.data().studentCount)||0)+1,updatedAt:serverTimestamp()},{merge:true});
   }
-  await updateDoc(requestRef,{status,reviewedAt:serverTimestamp(),reviewedBy:teacherUid});
-  const notificationId=crypto.randomUUID();
-  const accountRef=doc(store,"studentAccounts",request.studentUid);
-  if(status==="approved" && student?.authUid!==request.studentUid) throw new Error("Student account identity mismatch.");
-  await setDoc(doc(collection(accountRef,"notifications"),notificationId),{
+  batch.update(requestRef,{status,reviewedAt:serverTimestamp(),reviewedBy:teacherUid});
+  batch.set(doc(store,"studentAccounts",request.studentUid,"notifications",notificationId),{
     id:notificationId,message:status==="approved"?"Your enrollment in "+request.className+" has been approved. You can now sign in.":"Your enrollment request for "+request.className+" was not approved.",
     type:"enrollment",status,createdAt:serverTimestamp(),date:new Date().toISOString().slice(0,10)
   });
+  await batch.commit();
   return true;
 }
-
 export async function enableStudentPush(){
   if(!studentAuth.currentUser) throw new Error("Sign in to your student account first.");
   if(!WEB_PUSH_VAPID_KEY || WEB_PUSH_VAPID_KEY.startsWith("PASTE_")) throw new Error("Firebase Web Push key has not been added yet. Generate a VAPID key in Firebase Console and add it to firebase-cloud.js.");
