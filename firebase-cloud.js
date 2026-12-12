@@ -79,7 +79,7 @@ async function syncStudentNotifications(uid,data){
     if(!student.authUid) continue;
     const col=collection(store,"studentAccounts",String(student.authUid),"notifications");
     const old=await getDocs(col), items=(data.notifications||[]).filter(n=>String(n.studentId)===String(student.id));
-    const keep=new Set(items.map(n=>String(n.id)));
+    const keep=new Set([...items.map(n=>String(n.id)),...old.docs.filter(d=>d.data().type==="enrollment").map(d=>d.id)]);
     let batch=writeBatch(store),count=0;
     for(const d of old.docs) if(!keep.has(d.id)){batch.delete(d.ref);count++;}
     for(const item of items){batch.set(doc(col,String(item.id)),plain(item));count++;}
