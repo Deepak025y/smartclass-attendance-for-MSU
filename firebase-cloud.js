@@ -287,7 +287,7 @@ export async function loginStudent(className,roll,password){
   const snap=await getDoc(doc(store,"studentAccounts",cred.user.uid));
   if(!snap.exists()){await signOut(studentAuth);throw new Error("Student account mapping was not found. Ask your teacher to check your registration.");}
   const mapping=snap.data();
-  if(norm(mapping.className)!==norm(className)||norm(mapping.roll)!==norm(roll)){
+  if(mapping.enrollmentStatus==="rejected"){await signOut(studentAuth);throw new Error("Your enrollment request was rejected. Please contact your teacher.");}\n  if(norm(mapping.className)!==norm(className)||norm(mapping.roll)!==norm(roll)){
     await signOut(studentAuth);throw new Error("Class or roll number does not match this student account.");
   }
   return {user:cred.user,mapping};
