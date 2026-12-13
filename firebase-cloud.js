@@ -340,7 +340,7 @@ export function onStudentAuthStateChanged(callback){
 export async function restoreStudentSession(user){
   if(!user) return null;
   const snap=await getDoc(doc(store,"studentAccounts",user.uid));
-  if(!snap.exists()) return null;
+  if(!snap.exists()){const independent=await getDoc(profileRef(user.uid));return independent.exists()?{user,independent:true}:null;}
   const mapping=snap.data();
   if(mapping.studentUid && mapping.studentUid!==user.uid) throw new Error("Student account mapping does not match this login.");
   if(!mapping.classId || !mapping.studentId || mapping.roll==null) throw new Error("Student profile is incomplete. Ask your teacher to update the account.");
