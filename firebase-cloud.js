@@ -428,9 +428,9 @@ export async function loadIndependentStudentDashboard(){
 }
 export async function loadTeacherClassCodes(teacherUid){
   await requireTeacherSession(teacherUid);
-  const classes=await getDocs(query(collection(store,"publicClasses"),where("teacherUid","==",teacherUid),where("active","==",true)));
+  const classes=await getDocs(query(collection(store,"publicClasses"),where("teacherUid","==",teacherUid)));
   const out=[];
-  for(const c of classes.docs){let code=c.data().classCode;if(!code){code=Math.random().toString(36).slice(2,8).toUpperCase();await setDoc(c.ref,{classCode:code,updatedAt:serverTimestamp()},{merge:true});}out.push({id:c.id,name:c.data().name,classCode:code});}
+  for(const c of classes.docs){if(c.data().active!==true)continue;let code=c.data().classCode;if(!code){code=Math.random().toString(36).slice(2,8).toUpperCase();await setDoc(c.ref,{classCode:code,updatedAt:serverTimestamp()},{merge:true});}out.push({id:c.id,name:c.data().name,classCode:code});}
   return out;
 }
 export async function loadTeacherJoinRequests(teacherUid){
@@ -438,6 +438,7 @@ export async function loadTeacherJoinRequests(teacherUid){
   const classes=await getDocs(query(collection(store,"publicClasses"),where("teacherUid","==",teacherUid),where("active","==",true)));
   const out=[];
   for(const c of classes.docs){
+    if(c.data().active!==true)continue;
     const reqs=await getDocs(collection(store,"publicClasses",c.id,"joinRequests"));
     reqs.docs.forEach(d=>out.push({id:d.id,classId:c.id,className:c.data().name,classCode:c.data().classCode,...d.data()}));
   }
