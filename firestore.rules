@@ -51,7 +51,7 @@ service cloud.firestore {
         allow read: if signedIn() && (request.auth.uid == uid || (resource.data.classId != null && ownsClass(resource.data.classId)));
         allow create, update, delete: if signedIn() && request.resource.data.classId != null && ownsClass(request.resource.data.classId);
       }
-      match /requests/{classId} { allow read: if signedIn() && request.auth.uid == uid; allow create: if signedIn() && request.auth.uid == uid && request.resource.data.status == "Pending"; allow update, delete: if ownsClass(classId); }
+      match /requests/{classId} { allow read: if signedIn() && request.auth.uid == uid; allow create: if signedIn() && request.auth.uid == uid && request.resource.data.status == "Pending"; allow update: if (signedIn() && request.auth.uid == uid && resource.data.status == "Rejected" && request.resource.data.status == "Pending") || ownsClass(classId); allow delete: if ownsClass(classId); }
     }
     match /publicClasses/{classId} {
       allow read: if signedIn();
@@ -64,7 +64,8 @@ service cloud.firestore {
           && request.resource.data.status == 'Pending'
           && exists(/databases/$(database)/documents/studentProfiles/$(studentUid));
         allow read: if signedIn() && (request.auth.uid == studentUid || ownsClass(classId));
-        allow update, delete: if ownsClass(classId);
+        allow update: if (signedIn() && request.auth.uid == studentUid && resource.data.status == "Rejected" && request.resource.data.status == "Pending") || ownsClass(classId);
+        allow delete: if ownsClass(classId);
       }
       match /leaveApplications/{leaveId} {
         allow read: if signedIn() && (resource.data.studentUid == request.auth.uid || ownsClass(classId));
