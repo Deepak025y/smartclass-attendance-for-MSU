@@ -41,7 +41,7 @@ service cloud.firestore {
       allow create: if signedIn() && request.auth.uid == uid
         && request.resource.data.uid == uid
         && request.resource.data.keys().hasOnly(['uid','name','email','roll','descriptors','createdAt','schemaVersion']);
-      allow read: if signedIn() && (request.auth.uid == uid || isTeacher(get(/databases/$(database)/documents/studentProfiles/$(uid)/memberships/$(request.auth.uid)).data.teacherUid));
+      allow read: if signedIn() && request.auth.uid == uid;
       allow update, delete: if signedIn() && request.auth.uid == uid;
       match /memberships/{classId} {
         allow read: if signedIn() && request.auth.uid == uid;
