@@ -51,7 +51,7 @@ service cloud.firestore {
         allow read: if signedIn() && (request.auth.uid == uid || (resource.data.classId != null && ownsClass(resource.data.classId)));
         allow create, update, delete: if signedIn() && request.resource.data.classId != null && ownsClass(request.resource.data.classId);
       }
-      match /requests/{classId} { allow read: if signedIn() && request.auth.uid == uid; allow write: if false; }
+      match /requests/{classId} { allow read: if signedIn() && request.auth.uid == uid; allow create, update: if ownsClass(classId); allow delete: if ownsClass(classId); }
     }
     match /publicClasses/{classId} {
       allow read: if signedIn();
