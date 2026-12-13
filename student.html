@@ -129,6 +129,7 @@ getCloud().then(api=>api.onStudentAuthStateChanged(async user=>{
  if(student?.uid===user.uid&&db)return;
  try{
   const restored=await api.restoreStudentSession(user);
+  if(restored?.independent){$("error").textContent="This account uses the new self-enrolment portal. Open student-enrolment.html to continue.";return;}
   if(restored)await showStudentPortal(user,restored.mapping);
   else{$("error").textContent="This signed-in account is not linked to a student profile. Please log in with your student class and roll number.";await api.logoutStudent().catch(()=>{});}
  }
