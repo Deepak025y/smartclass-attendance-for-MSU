@@ -131,7 +131,7 @@ getCloud().then(api=>api.onStudentAuthStateChanged(async user=>{
   const restored=await api.restoreStudentSession(user);
   if(restored?.independent){$("error").textContent="This account uses the new self-enrolment portal. Open student-enrolment.html to continue.";return;}
   if(restored)await showStudentPortal(user,restored.mapping);
-  else{$("error").textContent="This signed-in account is not linked to a student profile. Please log in with your student class and roll number.";await api.logoutStudent().catch(()=>{});}
+  else{$("error").textContent="This account is not linked to a legacy student profile. New students should use the self-enrolment portal."; }
  }
  catch(err){$("error").textContent=err?.message||"Could not restore your session. Please sign in again.";console.error("Student session restore failed:",err)}
 })).catch(err=>{$("error").textContent="Firebase could not initialize: "+(err?.message||"Check your connection and Firebase configuration.");console.error("Firebase module initialization failed:",err)});
