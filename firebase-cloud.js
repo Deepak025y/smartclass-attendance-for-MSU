@@ -90,12 +90,14 @@ async function syncStudentAttendance(student,data){
     id:String(date),date:String(date),classId:String(student.classId),
     status:records?.[String(student.roll)]||"A",className:data.classes?.find(c=>String(c.id)===String(student.classId))?.name||"Class"
   }));
-  const legacy=await getDoc(doc(store,"studentAccounts",String(student.authUid)));
-  if(!student.independentAccount&&legacy.exists()&&legacy.data().teacherUid===String(data.teacherUid||"")){
+  if(!student.independentAccount){
+    const legacy=await getDoc(doc(store,"studentAccounts",String(student.authUid)));
+    if(legacy.exists()&&legacy.data().teacherUid===String(data.teacherUid||"")){
     const old=await getDocs(col),keep=new Set(items.map(x=>x.id));let batch=writeBatch(store),count=0;
     for(const d of old.docs) if(!keep.has(d.id)){batch.delete(d.ref);count++;}
     for(const item of items){batch.set(doc(col,item.id),{date:item.date,classId:item.classId,status:item.status});count++;}
     if(count) await batch.commit();
+    }
   }
   await Promise.all(items.map(item=>setDoc(doc(store,"studentProfiles",String(student.authUid),"attendance",String(student.classId)+"__"+item.date),{...item,updatedAt:serverTimestamp()},{merge:true})));
 }
