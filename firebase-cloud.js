@@ -95,6 +95,7 @@ async function syncStudentAttendance(student,data){
   for(const d of old.docs) if(!keep.has(d.id)){batch.delete(d.ref);count++;}
   for(const item of items){batch.set(doc(col,item.id),{date:item.date,classId:item.classId,status:item.status});count++;}
   if(count) await batch.commit();
+  await Promise.all(items.map(item=>setDoc(doc(store,"studentProfiles",String(student.authUid),"attendance",String(student.classId)+"__"+item.date),{...item,updatedAt:serverTimestamp()},{merge:true})));
 }
 async function syncPublic(uid, data) {
   const current = await getDocs(collection(store,"publicClasses"));
@@ -106,8 +107,11 @@ async function syncPublic(uid, data) {
   for(const c of data.classes){
     const roster=data.students.filter(s=>s.classId===c.id);
     const sessions=Object.entries(data.attendance?.[c.id]||{});
-    batch.set(doc(store,"publicClasses",String(c.id)),{
-      classId:String(c.id),name:c.name,teacherUid:uid,active:true,
+    const classRef=doc(store,"publicClasses",String(c.id));
+    const existingClass=await getDoc(classRef);
+    const classCode=existingClass.exists()&&existingClass.data().classCode?existingClass.data().classCode:Math.random().toString(36).slice(2,8).toUpperCase();
+    batch.set(classRef,{
+      classId:String(c.id),name:c.name,teacherUid:uid,active:true,classCode,
       studentCount:roster.length,sessionCount:sessions.length,updatedAt:serverTimestamp()
     },{merge:true}); n++;
     const oldStudents=await getDocs(collection(store,"publicClasses",String(c.id),"students"));
@@ -377,6 +381,82 @@ export function watchStudentUpdates(mapping, callbacks={}){
   return ()=>unsubs.forEach(unsub=>unsub());
 }
 
+
+const profileRef=uid=>doc(store,"studentProfiles",String(uid));
+export async function registerIndependentStudent({name,email,password,roll,descriptors}){
+  if(!String(name||"").trim()||!String(email||"").trim()||String(password||"").length<8||!String(roll||"").trim()||!Array.isArray(descriptors)||!descriptors.length) throw new Error("Enter your name, email, roll number, password (at least 8 characters), and upload at least one clear face photo.");
+  const cred=await createUserWithEmailAndPassword(studentAuth,String(email).trim().toLowerCase(),password);
+  try{
+    await updateProfile(cred.user,{displayName:String(name).trim()});
+    await setDoc(profileRef(cred.user.uid),{uid:cred.user.uid,name:String(name).trim(),email:String(email).trim().toLowerCase(),roll:String(roll).trim(),descriptors:descriptors.map(x=>Array.from(x)),createdAt:serverTimestamp(),schemaVersion:1});
+    return cred.user;
+  }catch(error){await deleteUser(cred.user).catch(()=>{});throw error;}
+}
+export async function loginIndependentStudent(email,password){
+  const cred=await signInWithEmailAndPassword(studentAuth,String(email).trim().toLowerCase(),password);
+  const snap=await getDoc(profileRef(cred.user.uid));
+  if(!snap.exists()){await signOut(studentAuth);throw new Error("Student profile not found for this account.");}
+  return {user:cred.user,profile:snap.data()};
+}
+export async function requestStudentClassJoin(classCode){
+  const user=studentAuth.currentUser;if(!user)throw new Error("Please sign in first.");
+  const code=String(classCode||"").trim().toUpperCase();if(!code)throw new Error("Enter the class code shared by your teacher.");
+  const matches=await getDocs(query(collection(store,"publicClasses"),where("classCode","==",code),where("active","==",true)));
+  if(matches.size!==1)throw new Error("Class code not found or the class is inactive. Check the code with your teacher.");
+  const cls=matches.docs[0],profileSnap=await getDoc(profileRef(user.uid));if(!profileSnap.exists())throw new Error("Your student profile is missing.");
+  const profile=profileSnap.data(),reqRef=doc(store,"publicClasses",cls.id,"joinRequests",user.uid);
+  const prior=await getDoc(reqRef);if(prior.exists()&&prior.data().status==="Pending")throw new Error("You already have a pending request for this class.");
+  if(prior.exists()&&prior.data().status==="Approved")throw new Error("You are already enrolled in this class.");
+  await setDoc(reqRef,{studentUid:user.uid,name:profile.name,email:profile.email,roll:profile.roll,status:"Pending",submittedAt:serverTimestamp()});
+  return {classId:cls.id,className:cls.data().name};
+}
+export async function loadIndependentStudentDashboard(){
+  const user=studentAuth.currentUser;if(!user)throw new Error("Please sign in again.");
+  const profileSnap=await getDoc(profileRef(user.uid));if(!profileSnap.exists())throw new Error("Student profile not found.");
+  const profile=profileSnap.data(),membershipsSnap=await getDocs(collection(store,"studentProfiles",user.uid,"memberships"));
+  const memberships=membershipsSnap.docs.map(d=>({id:d.id,...d.data()}));
+  const attendance=await getDocs(collection(store,"studentProfiles",user.uid,"attendance"));
+  const records=attendance.docs.map(d=>d.data()).sort((a,b)=>String(b.date||"").localeCompare(String(a.date||"")));
+  const requests=[];
+  const ownedRequests=await getDocs(collection(store,"studentProfiles",user.uid,"requests"));
+  ownedRequests.forEach(d=>requests.push({id:d.id,...d.data()}));
+  return {profile:{name:profile.name,email:profile.email,roll:profile.roll},memberships,attendance:records,requests};
+}
+export async function loadTeacherJoinRequests(teacherUid){
+  await requireTeacherSession(teacherUid);
+  const classes=await getDocs(query(collection(store,"publicClasses"),where("teacherUid","==",teacherUid),where("active","==",true)));
+  const out=[];
+  for(const c of classes.docs){
+    const reqs=await getDocs(collection(store,"publicClasses",c.id,"joinRequests"));
+    reqs.docs.forEach(d=>out.push({id:d.id,classId:c.id,className:c.data().name,classCode:c.data().classCode,...d.data()}));
+  }
+  return out.sort((a,b)=>(a.status==="Pending"?-1:1)-(b.status==="Pending"?-1:1));
+}
+export async function reviewStudentJoinRequest(teacherUid,classId,studentUid,decision){
+  await requireTeacherSession(teacherUid);
+  if(!["Approved","Rejected"].includes(decision))throw new Error("Invalid approval decision.");
+  const classRef=doc(store,"publicClasses",String(classId)),classSnap=await getDoc(classRef);
+  if(!classSnap.exists()||classSnap.data().teacherUid!==teacherUid||classSnap.data().active!==true)throw new Error("This class does not belong to your active teacher account.");
+  const reqRef=doc(store,"publicClasses",String(classId),"joinRequests",String(studentUid)),reqSnap=await getDoc(reqRef);
+  if(!reqSnap.exists()||reqSnap.data().status!=="Pending")throw new Error("This request is no longer pending.");
+  const profileSnap=await getDoc(profileRef(studentUid));if(!profileSnap.exists())throw new Error("Student profile no longer exists.");
+  const profile=profileSnap.data();
+  if(decision==="Approved"){
+    const membership={classId:String(classId),className:classSnap.data().name,teacherUid,status:"Approved",roll:String(reqSnap.data().roll),approvedAt:serverTimestamp()};
+    await setDoc(doc(store,"studentProfiles",String(studentUid),"memberships",String(classId)),membership);
+    // Link the independently registered student to an existing teacher roster entry by roll.
+    const roster=await getDocs(collection(store,"teacherData",teacherUid,"students"));
+    const match=roster.docs.find(d=>String(d.data().classId)===String(classId)&&String(d.data().roll).trim()===String(reqSnap.data().roll).trim());
+    if(match){
+      await setDoc(match.ref,{authUid:String(studentUid),name:profile.name,roll:String(profile.roll),descriptors:Object.fromEntries((profile.descriptors||[]).map((v,i)=>[String(i),v]))},{merge:true});
+      await setDoc(doc(store,"studentAccounts",String(studentUid)),{studentUid:String(studentUid),teacherUid,classId:String(classId),studentId:match.id,className:classSnap.data().name,roll:String(profile.roll),name:profile.name,independentAccount:true},{merge:true});
+    }
+  }
+  await setDoc(reqRef,{status:decision,reviewedAt:serverTimestamp(),reviewedBy:teacherUid},{merge:true});
+  await setDoc(doc(store,"studentProfiles",String(studentUid),"requests",String(classId)),{classId:String(classId),className:classSnap.data().name,status:decision,updatedAt:serverTimestamp()},{merge:true});
+  return {linkedToRoster:decision==="Approved"};
+}
+
 export async function enableStudentPush(){
   if(!studentAuth.currentUser) throw new Error("Sign in to your student account first.");
   if(!WEB_PUSH_VAPID_KEY || WEB_PUSH_VAPID_KEY.startsWith("PASTE_")) throw new Error("Firebase Web Push key has not been added yet. Generate a VAPID key in Firebase Console and add it to firebase-cloud.js.");
@@ -395,5 +475,5 @@ export async function enableStudentPush(){
 }
 export async function logoutStudent(){await signOut(studentAuth);}
 export function currentUser(){return auth.currentUser;}
-window.msuFirebase={registerTeacher,loginTeacher,logout,loadTeacher,saveTeacher,createStudentAccount,loginStudent,logoutStudent,loadStudentData,submitStudentLeave,updateLeave,loadTeacherLeaveApplications,watchTeacherLeaveApplications,currentUser};
+window.msuFirebase={registerTeacher,loginTeacher,logout,loadTeacher,saveTeacher,createStudentAccount,loginStudent,logoutStudent,loadStudentData,submitStudentLeave,updateLeave,loadTeacherLeaveApplications,watchTeacherLeaveApplications,currentUser,registerIndependentStudent,loginIndependentStudent,requestStudentClassJoin,loadIndependentStudentDashboard,loadTeacherJoinRequests,reviewStudentJoinRequest};
 window.msuFirebaseReady=true;
