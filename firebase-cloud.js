@@ -91,7 +91,7 @@ async function syncStudentAttendance(student,data){
     status:records?.[String(student.roll)]||"A",className:data.classes?.find(c=>String(c.id)===String(student.classId))?.name||"Class"
   }));
   const legacy=await getDoc(doc(store,"studentAccounts",String(student.authUid)));
-  if(legacy.exists()&&legacy.data().teacherUid===String(data.teacherUid||"")){
+  if(!student.independentAccount&&legacy.exists()&&legacy.data().teacherUid===String(data.teacherUid||"")){
     const old=await getDocs(col),keep=new Set(items.map(x=>x.id));let batch=writeBatch(store),count=0;
     for(const d of old.docs) if(!keep.has(d.id)){batch.delete(d.ref);count++;}
     for(const item of items){batch.set(doc(col,item.id),{date:item.date,classId:item.classId,status:item.status});count++;}
@@ -220,7 +220,7 @@ export async function watchTeacherLeaveApplications(teacherUid,callbacks={}){
 async function syncStudentAccountMappings(teacherUid,data){
   const classes=data.classes||[];
   for(const student of (data.students||[])){
-    if(!student.authUid) continue;
+    if(!student.authUid || student.independentAccount) continue;
     const cls=classes.find(item=>String(item.id)===String(student.classId));
     await setDoc(doc(store,"studentAccounts",String(student.authUid)),{
       studentUid:String(student.authUid),
@@ -459,8 +459,8 @@ export async function reviewStudentJoinRequest(teacherUid,classId,studentUid,dec
     const roster=await getDocs(collection(store,"teacherData",teacherUid,"students"));
     let match=roster.docs.find(d=>String(d.data().classId)===String(classId)&&String(d.data().roll).trim()===String(reqSnap.data().roll).trim());
     let studentId=match?.id;
-    if(!match){studentId="self_"+String(studentUid);await setDoc(doc(store,"teacherData",teacherUid,"students",studentId),{id:studentId,classId:String(classId),name:profile.name,roll:String(profile.roll),descriptors:profile.descriptors,authUid:String(studentUid),selfEnrolled:true});}
-    else await setDoc(match.ref,{authUid:String(studentUid),name:profile.name,roll:String(profile.roll),descriptors:profile.descriptors},{merge:true});
+    if(!match){studentId="self_"+String(studentUid);await setDoc(doc(store,"teacherData",teacherUid,"students",studentId),{id:studentId,classId:String(classId),name:profile.name,roll:String(profile.roll),descriptors:profile.descriptors,authUid:String(studentUid),selfEnrolled:true,independentAccount:true});}
+    else await setDoc(match.ref,{authUid:String(studentUid),name:profile.name,roll:String(profile.roll),descriptors:profile.descriptors,independentAccount:true},{merge:true});
 
   }
   await setDoc(reqRef,{status:decision,reviewedAt:serverTimestamp(),reviewedBy:teacherUid},{merge:true});
