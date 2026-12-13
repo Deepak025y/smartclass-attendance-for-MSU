@@ -88,13 +88,15 @@ async function syncStudentAttendance(student,data){
   const days=data.attendance?.[student.classId]||{};
   const items=Object.entries(days).map(([date,records])=>({
     id:String(date),date:String(date),classId:String(student.classId),
-    status:records?.[String(student.roll)]||"A"
+    status:records?.[String(student.roll)]||"A",className:data.classes?.find(c=>String(c.id)===String(student.classId))?.name||"Class"
   }));
-  const old=await getDocs(col),keep=new Set(items.map(x=>x.id));
-  let batch=writeBatch(store),count=0;
-  for(const d of old.docs) if(!keep.has(d.id)){batch.delete(d.ref);count++;}
-  for(const item of items){batch.set(doc(col,item.id),{date:item.date,classId:item.classId,status:item.status});count++;}
-  if(count) await batch.commit();
+  const legacy=await getDoc(doc(store,"studentAccounts",String(student.authUid)));
+  if(legacy.exists()&&legacy.data().teacherUid===String(data.teacherUid||"")){
+    const old=await getDocs(col),keep=new Set(items.map(x=>x.id));let batch=writeBatch(store),count=0;
+    for(const d of old.docs) if(!keep.has(d.id)){batch.delete(d.ref);count++;}
+    for(const item of items){batch.set(doc(col,item.id),{date:item.date,classId:item.classId,status:item.status});count++;}
+    if(count) await batch.commit();
+  }
   await Promise.all(items.map(item=>setDoc(doc(store,"studentProfiles",String(student.authUid),"attendance",String(student.classId)+"__"+item.date),{...item,updatedAt:serverTimestamp()},{merge:true})));
 }
 async function syncPublic(uid, data) {
@@ -253,7 +255,7 @@ export async function saveTeacher(uid,data){
     await saveStep("teacher attendance records",()=>syncGroup(uid,"attendance",attendance));
     await saveStep("student account profiles",()=>syncStudentAccountMappings(uid,data));
     await saveStep("public class records",()=>syncPublic(uid,data));
-    await saveStep("student attendance mirrors",()=>Promise.all((data.students||[]).map(student=>syncStudentAttendance(student,data))));
+    await saveStep("student attendance mirrors",()=>Promise.all((data.students||[]).map(student=>syncStudentAttendance(student,{...data,teacherUid:uid}))));
     await saveStep("student notification mirrors",()=>syncStudentNotifications(uid,data));
   });
   return saveQueue;
@@ -456,7 +458,7 @@ export async function reviewStudentJoinRequest(teacherUid,classId,studentUid,dec
     let studentId=match?.id;
     if(!match){studentId="self_"+String(studentUid);await setDoc(doc(store,"teacherData",teacherUid,"students",studentId),{id:studentId,classId:String(classId),name:profile.name,roll:String(profile.roll),descriptors:profile.descriptors,authUid:String(studentUid),selfEnrolled:true});}
     else await setDoc(match.ref,{authUid:String(studentUid),name:profile.name,roll:String(profile.roll),descriptors:profile.descriptors},{merge:true});
-    await setDoc(doc(store,"studentAccounts",String(studentUid)),{studentUid:String(studentUid),teacherUid,classId:String(classId),studentId,className:classSnap.data().name,roll:String(profile.roll),name:profile.name,independentAccount:true},{merge:true});
+
   }
   await setDoc(reqRef,{status:decision,reviewedAt:serverTimestamp(),reviewedBy:teacherUid},{merge:true});
   await setDoc(doc(store,"studentProfiles",String(studentUid),"requests",String(classId)),{classId:String(classId),className:classSnap.data().name,status:decision,updatedAt:serverTimestamp()},{merge:true});
