@@ -14,60 +14,61 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/publicClasses/$(classId)).data.teacherUid == request.auth.uid
         && isTeacher(request.auth.uid);
     }
+    function isApprovedMember(classId, uid) {
+      return exists(/databases/$(database)/documents/studentProfiles/$(uid)/memberships/$(classId))
+        && get(/databases/$(database)/documents/studentProfiles/$(uid)/memberships/$(classId)).data.status == 'Approved';
+    }
     match /teacherProfiles/{uid} {
       allow read: if signedIn() && request.auth.uid == uid;
       allow write: if false;
     }
-    match /teacherData/{uid}/{document=**} {
-      allow read, write: if isTeacher(uid);
-    }
+    match /teacherData/{uid}/{document=**} { allow read, write: if isTeacher(uid); }
     match /studentAccounts/{uid} {
-      allow read: if signedIn() &&
-        (request.auth.uid == uid ||
-         (resource.data.teacherUid == request.auth.uid && isTeacher(request.auth.uid)));
-      allow create: if signedIn() && isTeacher(request.auth.uid)
-        && request.resource.data.teacherUid == request.auth.uid
-        && request.resource.data.studentUid == uid;
-      allow update, delete: if signedIn() && isTeacher(request.auth.uid)
-        && resource.data.teacherUid == request.auth.uid;
+      allow read: if signedIn() && (request.auth.uid == uid || (resource.data.teacherUid == request.auth.uid && isTeacher(request.auth.uid)));
+      allow create: if signedIn() && isTeacher(request.auth.uid) && request.resource.data.teacherUid == request.auth.uid && request.resource.data.studentUid == uid;
+      allow update, delete: if signedIn() && isTeacher(request.auth.uid) && resource.data.teacherUid == request.auth.uid;
       match /attendance/{date} {
-        allow read: if signedIn() && (request.auth.uid == uid ||
-          (get(/databases/$(database)/documents/studentAccounts/$(uid)).data.teacherUid == request.auth.uid && isTeacher(request.auth.uid)));
-        allow create, update, delete: if signedIn()
-          && exists(/databases/$(database)/documents/studentAccounts/$(uid))
-          && get(/databases/$(database)/documents/studentAccounts/$(uid)).data.teacherUid == request.auth.uid
-          && isTeacher(request.auth.uid);
+        allow read: if signedIn() && (request.auth.uid == uid || (get(/databases/$(database)/documents/studentAccounts/$(uid)).data.teacherUid == request.auth.uid && isTeacher(request.auth.uid)));
+        allow create, update, delete: if signedIn() && exists(/databases/$(database)/documents/studentAccounts/$(uid)) && get(/databases/$(database)/documents/studentAccounts/$(uid)).data.teacherUid == request.auth.uid && isTeacher(request.auth.uid);
       }
-      match /pushTokens/{tokenId} {
-        allow read, create, update, delete: if signedIn() && request.auth.uid == uid;
-      }
+      match /pushTokens/{tokenId} { allow read, create, update, delete: if signedIn() && request.auth.uid == uid; }
       match /notifications/{notificationId} {
-        // The owning teacher must read this subcollection to reconcile notifications
-        // during cloud saves; students can only read their own notification records.
-        allow read: if signedIn() && (request.auth.uid == uid ||
-          (get(/databases/$(database)/documents/studentAccounts/$(uid)).data.teacherUid == request.auth.uid && isTeacher(request.auth.uid)));
-        allow create, update, delete: if signedIn()
-          && exists(/databases/$(database)/documents/studentAccounts/$(uid))
-          && get(/databases/$(database)/documents/studentAccounts/$(uid)).data.teacherUid == request.auth.uid
-          && isTeacher(request.auth.uid);
+        allow read: if signedIn() && (request.auth.uid == uid || (get(/databases/$(database)/documents/studentAccounts/$(uid)).data.teacherUid == request.auth.uid && isTeacher(request.auth.uid)));
+        allow create, update, delete: if signedIn() && exists(/databases/$(database)/documents/studentAccounts/$(uid)) && get(/databases/$(database)/documents/studentAccounts/$(uid)).data.teacherUid == request.auth.uid && isTeacher(request.auth.uid);
       }
+    }
+    match /studentProfiles/{uid} {
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.uid == uid
+        && request.resource.data.keys().hasOnly(['uid','name','email','roll','descriptors','createdAt','schemaVersion']);
+      allow read: if signedIn() && (request.auth.uid == uid || isTeacher(get(/databases/$(database)/documents/studentProfiles/$(uid)/memberships/$(request.auth.uid)).data.teacherUid));
+      allow update, delete: if signedIn() && request.auth.uid == uid;
+      match /memberships/{classId} {
+        allow read: if signedIn() && request.auth.uid == uid;
+        allow create, update, delete: if ownsClass(classId);
+      }
+      match /attendance/{recordId} {
+        allow read: if signedIn() && (request.auth.uid == uid || (resource.data.classId != null && ownsClass(resource.data.classId)));
+        allow create, update, delete: if signedIn() && request.resource.data.classId != null && ownsClass(request.resource.data.classId);
+      }
+      match /requests/{classId} { allow read: if signedIn() && request.auth.uid == uid; allow write: if false; }
     }
     match /publicClasses/{classId} {
       allow read: if signedIn();
-      allow create, update, delete: if signedIn() && isTeacher(request.auth.uid)
-        && request.resource.data.teacherUid == request.auth.uid;
-      match /students/{studentId} {
-        allow read, write: if ownsClass(classId);
-      }
-      match /attendance/{date} {
-        allow read: if signedIn();
-        allow write: if ownsClass(classId);
+      allow create, update, delete: if signedIn() && isTeacher(request.auth.uid) && request.resource.data.teacherUid == request.auth.uid;
+      match /students/{studentId} { allow read, write: if ownsClass(classId); }
+      match /attendance/{date} { allow read: if signedIn() && (ownsClass(classId) || isApprovedMember(classId,request.auth.uid)); allow write: if ownsClass(classId); }
+      match /joinRequests/{studentUid} {
+        allow create: if signedIn() && request.auth.uid == studentUid
+          && request.resource.data.studentUid == studentUid
+          && request.resource.data.status == 'Pending'
+          && exists(/databases/$(database)/documents/studentProfiles/$(studentUid));
+        allow read: if signedIn() && (request.auth.uid == studentUid || ownsClass(classId));
+        allow update, delete: if ownsClass(classId);
       }
       match /leaveApplications/{leaveId} {
-        allow read: if signedIn() &&
-          (resource.data.studentUid == request.auth.uid || ownsClass(classId));
-        allow create: if signedIn()
-          && request.resource.data.studentUid == request.auth.uid
+        allow read: if signedIn() && (resource.data.studentUid == request.auth.uid || ownsClass(classId));
+        allow create: if signedIn() && request.resource.data.studentUid == request.auth.uid
           && exists(/databases/$(database)/documents/studentAccounts/$(request.auth.uid))
           && get(/databases/$(database)/documents/studentAccounts/$(request.auth.uid)).data.classId == classId
           && request.resource.data.status == 'Pending';
