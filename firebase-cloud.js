@@ -403,13 +403,15 @@ export async function loginIndependentStudent(email,password){
 export async function requestStudentClassJoin(classCode){
   const user=studentAuth.currentUser;if(!user)throw new Error("Please sign in first.");
   const code=String(classCode||"").trim().toUpperCase();if(!code)throw new Error("Enter the class code shared by your teacher.");
-  const matches=await getDocs(query(collection(store,"publicClasses"),where("classCode","==",code),where("active","==",true)));
+  const matches=await getDocs(query(collection(store,"publicClasses"),where("classCode","==",code)));
   if(matches.size!==1)throw new Error("Class code not found or the class is inactive. Check the code with your teacher.");
   const cls=matches.docs[0],profileSnap=await getDoc(profileRef(user.uid));if(!profileSnap.exists())throw new Error("Your student profile is missing.");
   const profile=profileSnap.data(),reqRef=doc(store,"publicClasses",cls.id,"joinRequests",user.uid);
   const prior=await getDoc(reqRef);if(prior.exists()&&prior.data().status==="Pending")throw new Error("You already have a pending request for this class.");
   if(prior.exists()&&prior.data().status==="Approved")throw new Error("You are already enrolled in this class.");
+  if(cls.data().active!==true)throw new Error("This class is currently inactive.");
   await setDoc(reqRef,{studentUid:user.uid,name:profile.name,email:profile.email,roll:profile.roll,descriptors:profile.descriptors,status:"Pending",submittedAt:serverTimestamp()});
+  await setDoc(doc(store,"studentProfiles",user.uid,"requests",cls.id),{classId:cls.id,className:cls.data().name,status:"Pending",submittedAt:serverTimestamp()},{merge:true});
   return {classId:cls.id,className:cls.data().name};
 }
 export async function loadIndependentStudentDashboard(){
